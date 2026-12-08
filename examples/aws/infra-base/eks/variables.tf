@@ -120,6 +120,12 @@ variable "node_groups" {
     key "default" yields node group and node IAM role named
     "{product}-{environment}-eks-default".
 
+    desired_capacity_owner = "external" (default) preserves the upstream module's
+    creation-only desired_size. "terraform" continuously reconciles static
+    capacity. Existing groups require reviewed state-address adoption first;
+    changing this selector alone is not a migration. Ownership is independent
+    of create_autoscaler_role. See README for supported adoption and sizing.
+
     Instance sizing guidance based on TPS requirements:
       ARM (21-37% better price/performance, requires an ARM ami_type):
         - Low TPS (<500): c7g.large
@@ -142,8 +148,11 @@ variable "node_groups" {
     min_size       = optional(number, 5)
     max_size       = optional(number, 15)
     desired_size   = optional(number, 5)
-    disk_size      = optional(number)
-    labels         = optional(map(string), {})
+    # External preserves the existing upstream lifecycle (desired is initial only).
+    # Terraform is an explicit opt-in; existing groups require state adoption.
+    desired_capacity_owner = optional(string, "external")
+    disk_size              = optional(number)
+    labels                 = optional(map(string), {})
     taints = optional(map(object({
       key    = string
       value  = optional(string)
@@ -156,6 +165,29 @@ variable "node_groups" {
 
   default = {
     default = {}
+  }
+
+  validation {
+    condition = alltrue([
+      for ng in values(var.node_groups) : contains(["external", "terraform"], ng.desired_capacity_owner)
+    ])
+    error_message = "desired_capacity_owner must be external (initial desired only) or terraform (continuous static capacity ownership)."
+  }
+
+  validation {
+    condition = alltrue([
+      for ng in values(var.node_groups) : ng.desired_capacity_owner != "terraform" || !ng.create_security_group
+    ])
+    error_message = "Terraform-owned static groups currently use the shared node security group; create_security_group must be false. Do not remove an existing private group to bypass this adoption guard."
+  }
+
+  validation {
+    condition = alltrue([
+      for ng in values(var.node_groups) : ng.desired_capacity_owner != "terraform" || alltrue([
+        for key in keys(ng.tags) : !startswith(key, "k8s.io/cluster-autoscaler/")
+      ])
+    ])
+    error_message = "Terraform-owned groups cannot carry Cluster Autoscaler discovery tags; verify no external controller targets the group before selecting terraform ownership."
   }
 
   validation {
@@ -213,7 +245,7 @@ variable "node_groups" {
 ################################################################################
 
 variable "create_autoscaler_role" {
-  description = "Whether to create the IRSA role for the Kubernetes Cluster Autoscaler (service account kube-system:cluster-autoscaler). Also adds the ASG auto-discovery tags to every node group."
+  description = "Whether to create the IRSA role for Kubernetes Cluster Autoscaler (service account kube-system:cluster-autoscaler). Also adds discovery tags to external-owned node groups. Does not install a controller or select desired-capacity ownership."
   type        = bool
   default     = true
 }

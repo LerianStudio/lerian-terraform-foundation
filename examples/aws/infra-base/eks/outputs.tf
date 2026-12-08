@@ -141,13 +141,24 @@ output "cert_manager_role_arn" {
 ################################################################################
 
 output "node_group_names" {
-  description = "Names of the managed node groups created."
-  value       = [for k, ng in module.eks.eks_managed_node_groups : ng.node_group_id]
+  description = "Managed node group IDs (cluster:name), ordered by configuration map key."
+  value = [for key in sort(keys(var.node_groups)) : merge(
+    { for k, ng in module.eks.eks_managed_node_groups : k => ng.node_group_id },
+    { for k, ng in aws_eks_node_group.static : k => ng.id },
+  )[key]]
+}
+
+output "node_group_capacity_owners" {
+  description = "Desired-capacity owner by configuration key: external (initial desired only) or terraform (continuous reconciliation). Independent of IRSA role provisioning."
+  value       = { for key, ng in var.node_groups : key => ng.desired_capacity_owner }
 }
 
 output "node_group_iam_role_arns" {
   description = "Map of node group key to node IAM role ARN."
-  value       = { for k, ng in module.eks.eks_managed_node_groups : k => ng.iam_role_arn }
+  value = merge(
+    { for k, ng in module.eks.eks_managed_node_groups : k => ng.iam_role_arn },
+    { for k, role in aws_iam_role.static_node : k => role.arn },
+  )
 }
 
 ################################################################################
