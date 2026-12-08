@@ -307,6 +307,9 @@ terraform -chdir=examples/aws/infra-base/eks test
 python3 -I scripts/test-eks-capacity.py
 terraform -chdir=examples/aws/infra-base/eks/tests/fixtures/adoption init -backend=false
 python3 -I scripts/test-eks-capacity-graph.py
+python3 -I scripts/test-eks-cold-init.py
+# Reproduce CI's versions.tf discovery across every Terraform root:
+python3 -I scripts/test-eks-cold-init.py --all
 ```
 
 The capacity check runs at `-parallelism=1` and inspects actual plan actions and
@@ -315,9 +318,19 @@ external-owner no-op, static drift reconciliation, and all ten adoption moves
 with preserved IDs and no managed-resource changes. It also creates a fresh
 all-static mock cluster. The graph check verifies networking precedes static
 compute and pod-dependent add-ons wait for both compute paths, with no reverse
-dependencies. The adoption fixtures symlink production `.tf` files, omit real
-provider/backend configuration and override only the relative naming-module path.
-No AWS credentials are needed.
+dependencies. The adoption fixtures symlink production `.tf` files and omit real
+provider/backend configuration. The tracked `tests/_modules` directory symlink
+preserves the production naming-module relative path inside both fixtures; no
+local `*_override.tf` files are required.
+
+The cold-init check copies Git-visible source files into a temporary checkout,
+preserves symlinks, and uses a fresh `TF_DATA_DIR` for each root. Ignored files,
+including `*_override.tf`, and existing module manifests cannot hide a broken
+checkout. It initializes with `-backend=false` and validates the EKS root plus
+both fixtures as standalone roots, because CI discovers their `versions.tf`
+symlinks too. `--all` applies the same check to every root CI discovers. These
+checks download modules/providers but need no cloud credentials or backend and
+never plan, apply or migrate real state.
 
 ## What still has to be installed after apply
 
