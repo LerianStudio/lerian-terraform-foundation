@@ -54,10 +54,10 @@ jobs:
 
     # Install Terraform CLI
     - name: Setup Terraform
-      uses: hashicorp/setup-terraform@v2
+      uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
       with:
-        # Mocked adoption tests share state with state_key (Terraform >=1.11).
-        terraform_version: ">=1.11.0 <2.0.0"
+        # Exercise the published floor during ordinary init/validate.
+        terraform_version: "1.9.0"
         terraform_wrapper: false
 
     # Install TFLint for Terraform linting
@@ -103,8 +103,17 @@ jobs:
         done
 
     - name: Test rendered plans (mocked providers)
+      run: python3 scripts/test-cost-tags.py
+
+    - name: Setup Terraform for opt-in EKS tests
+      uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
+      with:
+        # Only the opt-in capacity suite needs state_key (Terraform >=1.11).
+        terraform_version: ">=1.11.0 <2.0.0"
+        terraform_wrapper: false
+
+    - name: Inspect EKS capacity and dependency plans
       run: |
-        python3 scripts/test-cost-tags.py
         python3 scripts/test-eks-capacity.py
         python3 scripts/test-eks-capacity-graph.py
 

@@ -296,15 +296,23 @@ reviewed Terraform plan/apply. It must not silently change ownership or state
 addresses. Legacy roots without this selector/output retain external ownership;
 configuration/output disagreement must fail closed.
 
-The stateful tests use mocked providers and no backend. Terraform >= 1.11 is
-required for test `state_key` support; production version constraints are unchanged.
+Normal init/validate keeps the published Terraform 1.9.0 floor. The opt-in
+stateful suite lives in `capacity-tests/`, outside Terraform's automatically loaded
+`tests/` directory, because its `state_key` syntax requires Terraform >= 1.11.
+Plain init on 1.9/1.10 must not parse that syntax. The capacity inspector explicitly
+initializes and runs this suite with `-test-directory=capacity-tests`; CI validates
+all roots on 1.9.0 before selecting a newer Terraform for the EKS inspectors.
 From the repository root:
 
 ```sh
 terraform -chdir=examples/aws/infra-base/eks init -backend=false
 terraform -chdir=examples/aws/infra-base/eks validate
-terraform -chdir=examples/aws/infra-base/eks test
+terraform -chdir=examples/aws/infra-base/eks test # Default tag suite only
+# Terraform >=1.11: inspector performs opt-in init/test in capacity-tests/.
 python3 -I scripts/test-eks-capacity.py
+# Equivalent direct invocation after opt-in init:
+# terraform -chdir=examples/aws/infra-base/eks init -backend=false -test-directory=capacity-tests
+# terraform -chdir=examples/aws/infra-base/eks test -test-directory=capacity-tests
 terraform -chdir=examples/aws/infra-base/eks/tests/fixtures/adoption init -backend=false
 python3 -I scripts/test-eks-capacity-graph.py
 python3 -I scripts/test-eks-cold-init.py
@@ -328,9 +336,11 @@ preserves symlinks, and uses a fresh `TF_DATA_DIR` for each root. Ignored files,
 including `*_override.tf`, and existing module manifests cannot hide a broken
 checkout. It initializes with `-backend=false` and validates the EKS root plus
 both fixtures as standalone roots, because CI discovers their `versions.tf`
-symlinks too. `--all` applies the same check to every root CI discovers. These
-checks download modules/providers but need no cloud credentials or backend and
-never plan, apply or migrate real state.
+symlinks too. `--all` applies the same check to every root CI discovers. Use
+`--terraform /path/to/terraform-1.9.0` (or a 1.10 binary) to check compatibility
+with the published floor independently of the modern test runner. These checks
+download modules/providers but need no cloud credentials or backend and never
+plan, apply or migrate real state.
 
 ## What still has to be installed after apply
 

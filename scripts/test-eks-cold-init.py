@@ -17,6 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--all", action="store_true", help="Cold-init every CI-discovered root")
+parser.add_argument("--terraform", default="terraform", help="Terraform binary, e.g. a 1.9/1.10 compatibility build")
 args = parser.parse_args()
 TARGETS = (
     "examples/aws/infra-base/eks",
@@ -56,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="foundation-cold-init-") as temp:
         for command in (("init", "-backend=false", "-input=false", "-no-color"),
                         ("validate", "-no-color")):
             result = subprocess.run(
-                ["terraform", f"-chdir={snapshot / target}", *command],
+                [args.terraform, f"-chdir={snapshot / target}", *command],
                 env=env, capture_output=True, text=True, check=False,
             )
             if result.returncode:

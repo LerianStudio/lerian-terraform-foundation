@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
 """Inspect stateful Terraform mock transitions. No backend or AWS access.
 
-Run terraform init -backend=false in the EKS root first. Requires Terraform >=1.11.
+Requires Terraform >=1.11 for state_key. Initializes only the opt-in test suite
+with -backend=false; normal root init does not parse the 1.11-only test syntax.
 """
 import json
 from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+terraform = ["terraform", f"-chdir={ROOT / 'examples/aws/infra-base/eks'}"]
+# Explicit selection is needed during init too, to install the test fixtures'
+# modules. Keep this opt-in rather than raising the production root's floor.
+initialized = subprocess.run(
+    [*terraform, "init", "-backend=false", "-input=false", "-no-color",
+     "-test-directory=capacity-tests"], capture_output=True, text=True, check=False,
+)
+if initialized.returncode:
+    raise SystemExit(initialized.stdout + initialized.stderr)
 result = subprocess.run(
-    ["terraform", f"-chdir={ROOT / 'examples/aws/infra-base/eks'}", "test",
-     "-filter=tests/capacity.tftest.hcl", "-parallelism=1", "-json", "-verbose"],
+    [*terraform, "test", "-test-directory=capacity-tests",
+     "-filter=capacity-tests/capacity.tftest.hcl", "-parallelism=1", "-json", "-verbose"],
     capture_output=True, text=True, check=False,
 )
 events = [json.loads(line) for line in result.stdout.splitlines()]
