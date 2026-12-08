@@ -192,6 +192,16 @@ node_groups = {
 }
 ```
 
+This snippet alone is only safe for a cluster created with it. **Adding the first
+static group to an existing external-only cluster also moves the three shared
+add-ons** (CoreDNS, metrics-server and EBS CSI), even when the group itself is a
+brand-new key with nothing to adopt. Without the three shared `moved` blocks from
+[the adoption steps](#adopt-an-existing-group-without-replacing-nodes), the plan
+deletes and recreates those add-ons. The re-create can then fail, because of
+`preserve = true` and `resolve_conflicts_on_create = "NONE"`, and leave them
+unmanaged. Add the shared moves in the same change. The saved plan must show the
+add-ons as moved and unchanged, and only the new group's resources as created.
+
 After adoption, edit all three sizing values to the intended bounds and desired
 capacity, review the saved Terraform plan and apply that reviewed plan. Increasing
 minimum and desired together produces one EKS scaling-config update, avoiding
@@ -300,8 +310,10 @@ Normal init/validate keeps the published Terraform 1.9.0 floor. The opt-in
 stateful suite lives in `capacity-tests/`, outside Terraform's automatically loaded
 `tests/` directory, because its `state_key` syntax requires Terraform >= 1.11.
 Plain init on 1.9/1.10 must not parse that syntax. The capacity inspector explicitly
-initializes and runs this suite with `-test-directory=capacity-tests`; CI validates
-all roots on 1.9.0 before selecting a newer Terraform for the EKS inspectors.
+initializes and runs this suite with `-test-directory=capacity-tests`. On
+Terraform 1.9.0, CI checks only this EKS root and its two fixtures, through
+`scripts/test-eks-cold-init.py`. Every other root is validated on >= 1.11,
+because some already need it (`gcp/cloud-sql` uses write-only attributes).
 From the repository root:
 
 ```sh
