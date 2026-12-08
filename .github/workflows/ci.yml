@@ -56,6 +56,8 @@ jobs:
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v2
       with:
+        # Mocked adoption tests share state with state_key (Terraform >=1.11).
+        terraform_version: ">=1.11.0 <2.0.0"
         terraform_wrapper: false
 
     # Install TFLint for Terraform linting
@@ -101,7 +103,10 @@ jobs:
         done
 
     - name: Test rendered plans (mocked providers)
-      run: python3 scripts/test-cost-tags.py
+      run: |
+        python3 scripts/test-cost-tags.py
+        python3 scripts/test-eks-capacity.py
+        python3 scripts/test-eks-capacity-graph.py
 
     # Run TFLint on all Terraform files
     - name: Init TFLint
