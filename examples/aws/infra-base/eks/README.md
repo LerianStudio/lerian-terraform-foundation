@@ -21,7 +21,7 @@ can coexist inside a single AWS account.
 
 | Area | Detail |
 |---|---|
-| Control plane | `terraform-aws-modules/eks/aws ~> 21.0`, `authentication_mode = "API"` (access entries, no `aws-auth` ConfigMap) |
+| Control plane | `terraform-aws-modules/eks/aws 21.30.2`, `authentication_mode = "API"` (access entries, no `aws-auth` ConfigMap) |
 | Endpoint | private always on; public optional and always CIDR-restricted (`allowed_api_access_cidrs`) |
 | Access | EKS access entries for the admin role (`AmazonEKSClusterAdminPolicy`) and developer role (`AmazonEKSViewPolicy`), plus the Terraform caller when `enable_cluster_creator_admin_permissions = true` |
 | Secret encryption | customer managed KMS key (`terraform-aws-modules/kms/aws 1.5.0`) for etcd envelope encryption of Kubernetes secrets, key rotation on. `create_kms_key = false` on the EKS module so it does not create a second key or fight over the alias |
@@ -160,6 +160,222 @@ gp3, encrypted `/dev/xvda` root volume — which assumes an Amazon Linux root de
 layout. Bottlerocket splits os/data volumes and needs its own launch template, which
 this stack does not model.
 
+## Desired-capacity ownership
+
+Each `node_groups` entry accepts `desired_capacity_owner`:
+
+| Value | Desired capacity after creation | Resource path |
+|---|---|---|
+| `external` (default, including existing configurations) | Terraform does not reconcile `desired_size`; an operator or controller owns it | Existing upstream EKS module |
+| `terraform` (explicit opt-in) | Terraform reconciles `min_size`, `max_size` and `desired_size` together | Root-owned static node group |
+
+`create_autoscaler_role` provisions an IAM role and discovery tags for external
+node groups. It neither installs a controller nor proves that no controller is
+running when false. Check Cluster Autoscaler, Karpenter, scheduled scaling and
+other automation before selecting Terraform ownership. Never let two controllers
+own the same desired capacity. Static groups do not receive the role flag's
+Cluster Autoscaler discovery tags; explicit discovery tags through `tags` or
+`extra_tags` are rejected for static groups.
+
+For a **new** static group:
+
+```hcl
+node_groups = {
+  default = {
+    desired_capacity_owner = "terraform"
+    instance_types         = ["t3.medium"]
+    ami_type               = "AL2023_x86_64_STANDARD"
+    min_size               = 3
+    max_size               = 3
+    desired_size           = 3
+  }
+}
+```
+
+This snippet alone is only safe for a cluster created with it. **Adding the first
+static group to an existing external-only cluster also moves the three shared
+add-ons** (CoreDNS, metrics-server and EBS CSI), even when the group itself is a
+brand-new key with nothing to adopt. Without the three shared `moved` blocks from
+[the adoption steps](#adopt-an-existing-group-without-replacing-nodes), the plan
+deletes and recreates those add-ons. The re-create can then fail, because of
+`preserve = true` and `resolve_conflicts_on_create = "NONE"`, and leave them
+unmanaged. Add the shared moves in the same change. The saved plan must show the
+add-ons as moved and unchanged, and only the new group's resources as created.
+
+After adoption, edit all three sizing values to the intended bounds and desired
+capacity, review the saved Terraform plan and apply that reviewed plan. Increasing
+minimum and desired together produces one EKS scaling-config update, avoiding
+`Minimum capacity 3 can't be greater than desired size 2`. A desired-only change
+also produces an in-place update, and later plans reconcile desired-capacity drift.
+Scale-down can evict workloads; review disruption budgets and capacity first.
+EKS update acceptance does not mean all nodes are Ready.
+
+Static groups currently support the shared node security group only
+(`create_security_group = false`, the default). An existing group with a private
+security group cannot opt in by deleting that setting. It needs a separately
+reviewed adoption design. Storage settings/defaults are unchanged by ownership.
+The static path retains the root's published AMI bootstrap renderer and latest
+AMI release selection; review any unrelated AMI or launch-template update
+separately from capacity.
+
+### Adopt an existing group without replacing nodes
+
+**Changing only the ownership selector is unsafe.** Terraform otherwise sees the
+old upstream resources disappear and new root resources appear. No automatic
+migration is embedded in this root because configuration keys and deployed
+versions differ between stacks. Static node groups, their roles and launch
+templates use `prevent_destroy`; this is a further guard, not a substitute for
+reviewing the old upstream addresses.
+
+When the first static group is introduced, three **shared cluster add-ons** also
+move from the upstream module to root resources: CoreDNS, metrics-server and EBS
+CSI. This lets networking add-ons finish before static compute, and pod-dependent
+add-ons wait for both static and external-owned compute. Otherwise a fresh cluster
+at `-parallelism=1` could wait for add-on pods before nodes were allowed to start.
+External-only stacks keep their existing add-on addresses. The first static-group
+adoption therefore needs **ten moves**, including these three once-per-cluster
+moves; subsequent static-group adoptions need seven group moves each. This
+expanded migration scope requires its own reviewed plan and separate permission
+before any live operation.
+
+1. Select the correct account, region, workspace and backend. Obtain a protected
+   state backup and inspect the exact installed upstream module/provider versions
+   and resource addresses. The mock adoption fixture exercises EKS module 21.30.2;
+   it is not proof that every older deployed module has the same attributes.
+2. Confirm that no external controller targets this group. Keep all current
+   sizing, AMI, labels, taints, role, subnets and storage settings unchanged for
+   adoption. Resolve existing drift before combining it with an ownership move.
+3. Prepare explicit `moved` blocks for **each** configured key. The complete
+   `default` example in [the test fixture](tests/fixtures/adoption/migration.tf)
+   uses production root addresses and can be adapted into a reviewed root `.tf`
+   file. It moves these seven objects:
+
+   | Existing address under `module.eks.module.eks_managed_node_group["default"]` | New root address |
+   |---|---|
+   | `aws_eks_node_group.this[0]` | `aws_eks_node_group.static["default"]` |
+   | `aws_launch_template.this[0]` | `aws_launch_template.static_node["default"]` |
+   | `aws_iam_role.this[0]` | `aws_iam_role.static_node["default"]` |
+   | `aws_iam_role_policy_attachment.this["AmazonEKSWorkerNodePolicy"]` | `aws_iam_role_policy_attachment.static_node["default/AmazonEKSWorkerNodePolicy"]` |
+   | `aws_iam_role_policy_attachment.this["AmazonEC2ContainerRegistryReadOnly"]` | `aws_iam_role_policy_attachment.static_node["default/AmazonEC2ContainerRegistryReadOnly"]` |
+   | `aws_iam_role_policy_attachment.this["AmazonEKS_CNI_Policy"]` | `aws_iam_role_policy_attachment.static_node["default/AmazonEKS_CNI_Policy"]` |
+   | `module.user_data.null_resource.validate_cluster_service_cidr` | `module.static_node_user_data["default"].null_resource.validate_cluster_service_cidr` |
+
+   Also include these shared moves **once per cluster** when adding its first
+   static group:
+
+   | Existing root address | New root address |
+   |---|---|
+   | `module.eks.aws_eks_addon.this["coredns"]` | `aws_eks_addon.static_post_compute["coredns"]` |
+   | `module.eks.aws_eks_addon.this["metrics-server"]` | `aws_eks_addon.static_post_compute["metrics-server"]` |
+   | `module.eks.aws_eks_addon.this["aws-ebs-csi-driver"]` | `aws_eks_addon.static_post_compute["aws-ebs-csi-driver"]` |
+
+4. In the same reviewed configuration, set that group's
+   `desired_capacity_owner = "terraform"`. Generate a refreshed saved plan, but
+   do not apply it yet. Require **zero create/delete/replace actions** for the
+   adoption and unchanged physical IDs, role ARN, subnet IDs, node-group name,
+   launch-template ID/version, AMI release and user data. Preserve add-on IDs,
+   versions, service-account roles, timeouts and conflict-resolution settings.
+   The mock fixture requires every managed resource, including all three moved
+   add-ons, to be `no-op`.
+5. If the plan proposes node replacement, a new launch-template version, an AMI
+   rollout, missing policies, or another unexpected change, stop. Discovery-tag
+   removal on a previously tagged group can change launch-template contents;
+   the no-op fixture deliberately starts without those tags. Such a stack needs
+   its own staged, reviewed transition, not a forced adoption apply.
+6. Only after separate approval, apply the reviewed adoption plan through the
+   normal deployment process. No real state move/import/apply is performed by
+   this implementation or its tests. Keep the moved blocks for other users of
+   the same stack. Ownership reversal also requires reviewed reverse address
+   moves: first delete the group's forward blocks, then add the reverse ones.
+   Changing the selector back alone is not a rollback. Returning the last static
+   group to external ownership also requires reversing the three shared add-on
+   moves the same way.
+
+### Retire a Terraform-owned group
+
+A static group's node group, IAM role and launch template use `prevent_destroy`,
+and no variable lifts it. Removing the key from `node_groups` therefore makes the
+plan fail, on purpose: these resources run the workloads. To remove a static
+group:
+
+1. Return it to external ownership first: set
+   `desired_capacity_owner = "external"`, **delete the group's forward `moved`
+   blocks** and add the reverse ones for its seven objects. Kept forward blocks
+   make Terraform reject the plan with "Moved object still exists" once the
+   group is declared under `module.eks` again. If it is the cluster's last
+   static group, do the same for the three shared add-on moves. Review a plan
+   that shows only moves.
+2. Once the group is external again, which has no `prevent_destroy`, remove its
+   key from `node_groups` in a separate change. Review the plan, which destroys
+   exactly that group's resources, and drain workloads before applying it.
+
+Do not edit the `lifecycle` blocks or use `terraform state rm` to get around
+this.
+
+If a resource is genuinely absent from state, explicit import/adoption may be
+needed after identity verification. Do not import a remote node group into both
+old and new addresses, delete a live node group to make the plan pass, or use
+`-replace` as a migration shortcut.
+
+### CLI contract and offline tests
+
+`node_group_capacity_owners` is a map from configuration key to owner, for example
+`{ default = "terraform", batch = "external" }`. It is independent of role flags.
+`node_group_names` keeps the provider's `cluster:nodegroup` identifiers, ordered
+by configuration key, and `node_group_iam_role_arns` includes both ownership paths.
+Direct CLI EKS scaling must refuse Terraform-owned groups and direct operators to
+reviewed Terraform plan/apply. It must not silently change ownership or state
+addresses. Legacy roots without this selector/output retain external ownership;
+configuration/output disagreement must fail closed.
+
+Normal init/validate keeps the published Terraform 1.9.0 floor. The opt-in
+stateful suite lives in `capacity-tests/`, outside Terraform's automatically loaded
+`tests/` directory, because its `state_key` syntax requires Terraform >= 1.11.
+Plain init on 1.9/1.10 must not parse that syntax. The capacity inspector explicitly
+initializes and runs this suite with `-test-directory=capacity-tests`. On
+Terraform 1.9.0, CI checks only this EKS root and its two fixtures, through
+`scripts/test-eks-cold-init.py`. Every other root is validated on >= 1.11,
+because some already need it (`gcp/cloud-sql` uses write-only attributes).
+From the repository root:
+
+```sh
+terraform -chdir=examples/aws/infra-base/eks init -backend=false
+terraform -chdir=examples/aws/infra-base/eks validate
+terraform -chdir=examples/aws/infra-base/eks test # Default tag suite only
+# Terraform >=1.11: inspector performs opt-in init/test in capacity-tests/.
+python3 -I scripts/test-eks-capacity.py
+# Equivalent direct invocation after opt-in init:
+# terraform -chdir=examples/aws/infra-base/eks init -backend=false -test-directory=capacity-tests
+# terraform -chdir=examples/aws/infra-base/eks test -test-directory=capacity-tests
+terraform -chdir=examples/aws/infra-base/eks/tests/fixtures/adoption init -backend=false
+python3 -I scripts/test-eks-capacity-graph.py
+python3 -I scripts/test-eks-cold-init.py
+# Reproduce CI's versions.tf discovery across every Terraform root:
+python3 -I scripts/test-eks-cold-init.py --all
+```
+
+The capacity check runs at `-parallelism=1` and inspects actual plan actions and
+before/after state for desired 2-to-3, simultaneous minimum/desired updates,
+external-owner no-op, static drift reconciliation, and all ten adoption moves
+with preserved IDs and no managed-resource changes. It also creates a fresh
+all-static mock cluster. The graph check verifies networking precedes static
+compute and pod-dependent add-ons wait for both compute paths, with no reverse
+dependencies. The adoption fixtures symlink production `.tf` files and omit real
+provider/backend configuration. The tracked `tests/_modules` directory symlink
+preserves the production naming-module relative path inside both fixtures; no
+local `*_override.tf` files are required.
+
+The cold-init check copies Git-visible source files into a temporary checkout,
+preserves symlinks, and uses a fresh `TF_DATA_DIR` for each root. Ignored files,
+including `*_override.tf`, and existing module manifests cannot hide a broken
+checkout. It initializes with `-backend=false` and validates the EKS root plus
+both fixtures as standalone roots, because CI discovers their `versions.tf`
+symlinks too. `--all` applies the same check to every root CI discovers. Use
+`--terraform /path/to/terraform-1.9.0` (or a 1.10 binary) to check compatibility
+with the published floor independently of the modern test runner. These checks
+download modules/providers but need no cloud credentials or backend and never
+plan, apply or migrate real state.
+
 ## What still has to be installed after apply
 
 This stack creates **IAM roles, not controllers**. Nothing below can be installed
@@ -229,7 +445,9 @@ Notes:
 
 - The Cluster Autoscaler also needs the ASG auto-discovery tags. This stack adds
   `k8s.io/cluster-autoscaler/enabled` and `k8s.io/cluster-autoscaler/lerian-{env}-eks`
-  to every node group whenever `create_autoscaler_role = true`.
+  to external-owned node groups when `create_autoscaler_role = true`.
+  Terraform-owned static groups are excluded; verify the underlying ASG tags
+  when configuring controller auto-discovery.
 - The AWS Load Balancer Controller discovers subnets from the tags set by
   `infra-base/vpc` (`kubernetes.io/role/elb` on public, `kubernetes.io/role/internal-elb`
   on private) — see the name-matching warning above.

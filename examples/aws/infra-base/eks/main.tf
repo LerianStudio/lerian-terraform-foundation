@@ -80,8 +80,17 @@ locals {
         http_put_response_hop_limit = 2
       }
 
-      tags = merge(module.naming.tags, local.autoscaler_discovery_tags, ng.tags)
+      tags = merge(module.naming.tags, ng.desired_capacity_owner == "external" ? local.autoscaler_discovery_tags : {}, ng.tags)
     }
+  }
+
+  external_node_groups = {
+    for key, ng in local.eks_managed_node_groups : key => ng
+    if var.node_groups[key].desired_capacity_owner == "external"
+  }
+  static_node_groups = {
+    for key, ng in local.eks_managed_node_groups : key => ng
+    if var.node_groups[key].desired_capacity_owner == "terraform"
   }
 }
 
@@ -236,8 +245,11 @@ resource "terraform_data" "api_access_cidr_guard" {
 ################################################################################
 
 module "eks" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "~> 21.0"
+  source = "terraform-aws-modules/eks/aws"
+  # Pinned to the same release as module.static_node_user_data: the static
+  # node-group path mirrors this release's user data and launch template, and a
+  # newer 21.x here could render different user data and roll the nodes.
+  version = "21.30.2"
 
   name               = module.naming.name
   kubernetes_version = var.cluster_version
@@ -299,31 +311,13 @@ module "eks" {
 
   # Cluster addons. Everything else (autoscaler, load balancer controller,
   # ingress, external-dns, cert-manager) is Helm/GitOps territory.
-  addons = {
-    coredns = {
-      most_recent                 = true
-      resolve_conflicts_on_create = "NONE"
-    }
-    kube-proxy = {
-      most_recent                 = true
-      resolve_conflicts_on_create = "NONE"
-      before_compute              = true
-    }
-    vpc-cni = {
-      most_recent                 = true
-      resolve_conflicts_on_create = "NONE"
-      before_compute              = true
-    }
-    metrics-server = {
-      most_recent                 = true
-      resolve_conflicts_on_create = "NONE"
-    }
-    aws-ebs-csi-driver = {
-      most_recent                 = true
-      resolve_conflicts_on_create = "NONE"
-      service_account_role_arn    = module.ebs_csi_irsa_role.arn
-    }
-  }
+  # External-only stacks keep all existing upstream addon addresses. With any
+  # static compute, pod-dependent addons move to the root so they can wait for
+  # both compute paths; networking stays here and must precede static nodes.
+  addons = merge(local.network_addons, {
+    for key, addon in local.post_compute_addons : key => addon
+    if length(local.static_node_groups) == 0
+  })
 
   # Existing VPC and its private subnets.
   vpc_id     = data.aws_vpc.selected.id
@@ -365,7 +359,7 @@ module "eks" {
     }
   }
 
-  eks_managed_node_groups = local.eks_managed_node_groups
+  eks_managed_node_groups = local.external_node_groups
 
   tags = module.naming.tags
 }

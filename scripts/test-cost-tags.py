@@ -168,8 +168,9 @@ def check_product_console_documentdb(runs):
 
 if __name__ == "__main__":
     test_plan("examples/aws/bootstrap")
-    for plan in test_plan("examples/aws/infra-base/eks"):
-        check_eks(plan)
+    # Capacity/adoption runs now share this root but use different group/tag
+    # fixtures. Inspect only the cost-tag contract's explicitly named plan.
+    check_eks(test_plan("examples/aws/infra-base/eks", by_run=True)["cost_tags"])
     for plan in test_plan("examples/aws/products/midaz/valkey"):
         check_midaz_valkey(plan)
     check_product_console_documentdb(

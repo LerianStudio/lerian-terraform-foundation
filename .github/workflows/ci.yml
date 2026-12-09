@@ -52,10 +52,25 @@ jobs:
       env:
         NODE_PATH: ${{ github.workspace }}/node_modules
 
+    # Install Terraform 1.9.0 first: the EKS root and its fixtures must still
+    # init and validate on the published floor. Other roots (gcp/cloud-sql uses
+    # write-only attributes) already need 1.11+, so only EKS is checked here.
+    - name: Setup Terraform (EKS floor)
+      uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
+      with:
+        terraform_version: "1.9.0"
+        terraform_wrapper: false
+
+    - name: EKS init and validate on the Terraform floor
+      run: python3 scripts/test-eks-cold-init.py
+
     # Install Terraform CLI
     - name: Setup Terraform
-      uses: hashicorp/setup-terraform@v2
+      uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
       with:
+        # The opt-in capacity suite needs state_key, and gcp/cloud-sql write-only
+        # attributes; both require Terraform >=1.11.
+        terraform_version: ">=1.11.0 <2.0.0"
         terraform_wrapper: false
 
     # Install TFLint for Terraform linting
@@ -102,6 +117,11 @@ jobs:
 
     - name: Test rendered plans (mocked providers)
       run: python3 scripts/test-cost-tags.py
+
+    - name: Inspect EKS capacity and dependency plans
+      run: |
+        python3 scripts/test-eks-capacity.py
+        python3 scripts/test-eks-capacity-graph.py
 
     # Run TFLint on all Terraform files
     - name: Init TFLint
