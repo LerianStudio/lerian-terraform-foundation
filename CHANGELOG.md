@@ -1,5 +1,14 @@
 # Lerian-terraform-foundation Changelog
 
+## [1.16.3](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v1.16.3)
+
+✨ Features:
+- Added an opt-in `node_groups.<key>.desired_capacity_owner` setting for the AWS EKS foundation. The default `"external"` leaves existing node groups and their creation-only `desired_size` behavior unchanged. Setting `"terraform"` gives Terraform full ownership of the group's scaling configuration, including `desired_size`, so desired-only scaling and raising `min_size` above the live desired count now work. Ownership is reported per configuration key in `node_group_capacity_owners` and is independent of `create_autoscaler_role`. Terraform-owned groups reject discovery tags and currently require shared security groups (`create_security_group=false`). (#114, @bedatty)
+
+[Compare changes](https://github.com/LerianStudio/lerian-terraform-foundation/compare/v1.16.2...v1.16.3)
+
+---
+
 ## [1.16.2](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v1.16.2)
 
 🛠️ Fixes:
