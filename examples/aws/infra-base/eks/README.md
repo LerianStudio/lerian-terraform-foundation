@@ -286,9 +286,10 @@ before any live operation.
    normal deployment process. No real state move/import/apply is performed by
    this implementation or its tests. Keep the moved blocks for other users of
    the same stack. Ownership reversal also requires reviewed reverse address
-   moves; changing the selector back alone is not a rollback. Returning the last
-   static group to external ownership also requires reversing the three shared
-   add-on moves.
+   moves: first delete the group's forward blocks, then add the reverse ones.
+   Changing the selector back alone is not a rollback. Returning the last static
+   group to external ownership also requires reversing the three shared add-on
+   moves the same way.
 
 ### Retire a Terraform-owned group
 
@@ -298,9 +299,12 @@ plan fail, on purpose: these resources run the workloads. To remove a static
 group:
 
 1. Return it to external ownership first: set
-   `desired_capacity_owner = "external"` and add the reverse `moved` blocks for
-   its seven objects. If it is the cluster's last static group, also reverse the
-   three shared add-on moves. Review a plan that shows only moves.
+   `desired_capacity_owner = "external"`, **delete the group's forward `moved`
+   blocks** and add the reverse ones for its seven objects. Kept forward blocks
+   make Terraform reject the plan with "Moved object still exists" once the
+   group is declared under `module.eks` again. If it is the cluster's last
+   static group, do the same for the three shared add-on moves. Review a plan
+   that shows only moves.
 2. Once the group is external again, which has no `prevent_destroy`, remove its
    key from `node_groups` in a separate change. Review the plan, which destroys
    exactly that group's resources, and drain workloads before applying it.
