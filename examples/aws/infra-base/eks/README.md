@@ -290,6 +290,24 @@ before any live operation.
    static group to external ownership also requires reversing the three shared
    add-on moves.
 
+### Retire a Terraform-owned group
+
+A static group's node group, IAM role and launch template use `prevent_destroy`,
+and no variable lifts it. Removing the key from `node_groups` therefore makes the
+plan fail, on purpose: these resources run the workloads. To remove a static
+group:
+
+1. Return it to external ownership first: set
+   `desired_capacity_owner = "external"` and add the reverse `moved` blocks for
+   its seven objects. If it is the cluster's last static group, also reverse the
+   three shared add-on moves. Review a plan that shows only moves.
+2. Once the group is external again, which has no `prevent_destroy`, remove its
+   key from `node_groups` in a separate change. Review the plan, which destroys
+   exactly that group's resources, and drain workloads before applying it.
+
+Do not edit the `lifecycle` blocks or use `terraform state rm` to get around
+this.
+
 If a resource is genuinely absent from state, explicit import/adoption may be
 needed after identity verification. Do not import a remote node group into both
 old and new addresses, delete a live node group to make the plan pass, or use

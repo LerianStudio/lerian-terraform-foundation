@@ -245,8 +245,11 @@ resource "terraform_data" "api_access_cidr_guard" {
 ################################################################################
 
 module "eks" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "~> 21.0"
+  source = "terraform-aws-modules/eks/aws"
+  # Pinned to the same release as module.static_node_user_data: the static
+  # node-group path mirrors this release's user data and launch template, and a
+  # newer 21.x here could render different user data and roll the nodes.
+  version = "21.30.2"
 
   name               = module.naming.name
   kubernetes_version = var.cluster_version
