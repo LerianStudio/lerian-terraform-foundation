@@ -21,7 +21,7 @@ can coexist inside a single AWS account.
 
 | Area | Detail |
 |---|---|
-| Control plane | `terraform-aws-modules/eks/aws ~> 21.0`, `authentication_mode = "API"` (access entries, no `aws-auth` ConfigMap) |
+| Control plane | `terraform-aws-modules/eks/aws 21.30.2`, `authentication_mode = "API"` (access entries, no `aws-auth` ConfigMap) |
 | Endpoint | private always on; public optional and always CIDR-restricted (`allowed_api_access_cidrs`) |
 | Access | EKS access entries for the admin role (`AmazonEKSClusterAdminPolicy`) and developer role (`AmazonEKSViewPolicy`), plus the Terraform caller when `enable_cluster_creator_admin_permissions = true` |
 | Secret encryption | customer managed KMS key (`terraform-aws-modules/kms/aws 1.5.0`) for etcd envelope encryption of Kubernetes secrets, key rotation on. `create_kms_key = false` on the EKS module so it does not create a second key or fight over the alias |
