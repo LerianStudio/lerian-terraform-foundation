@@ -325,9 +325,8 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing:
 to a size.*
 
 The broker is worth more than the database and the cache put together, and there
-is no cheaper option: AmazonMQ offers the RabbitMQ engine only the `mq.m5.*` and
-`mq.m7g.*` families, and the burstable `mq.t3.micro` that would cost about USD
-20/month is **ActiveMQ-only** — AmazonMQ refuses it for RabbitMQ in every
-deployment mode. Dev's only lever is the node count (`SINGLE_INSTANCE`). If a
+is no cheaper option: the examples create RabbitMQ 4.3, which runs only on the
+`mq.m7g.*` family, and AWS no longer creates RabbitMQ brokers on the burstable
+`mq.t3.micro`. Dev's only lever is the node count (`SINGLE_INSTANCE`). If a
 dev environment cannot carry it, set `mode = "shared"` on the rabbitmq root and
 consume `products/shared-resources/rabbitmq`.

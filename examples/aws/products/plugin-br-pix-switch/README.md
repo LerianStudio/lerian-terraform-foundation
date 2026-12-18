@@ -419,11 +419,12 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing:
 
 Two of those have no cheap corner:
 
-- **RabbitMQ.** AmazonMQ offers the RabbitMQ engine only the `mq.m5.*` and
-  `mq.m7g.*` families; `mq.m7g.medium` is the smallest at ~USD 100/month. The
-  burstable `mq.t3.micro` is **ActiveMQ-only** and AmazonMQ refuses it for
-  RabbitMQ in every deployment mode — the module validates the family at plan
-  time. Dev's only lever is `SINGLE_INSTANCE`.
+- **RabbitMQ.** The examples create RabbitMQ 4.3, which runs only on the
+  `mq.m7g.*` family; `mq.m7g.medium` is the smallest at ~USD 100/month. AWS no
+  longer creates RabbitMQ brokers on the burstable `mq.t3.micro` — the module
+  validates the family at plan time. Dev's only lever is `SINGLE_INSTANCE`. See
+  the `rabbitmq-amazonmq` module README and `docs/UPGRADE-GUIDE.md` for the 4.x
+  behaviour changes.
 - **DocumentDB.** `db.t3.medium` is the smallest class the service offers; the
   RDS micro/small range does not exist for it, and the module rejects those
   values with a plan-time precondition.
@@ -444,7 +445,12 @@ Caught at **plan** time unless noted:
   account.
 - **Performance Insights on `db.t4g.micro`.** Not offered on t2/t3/t4g micro and
   small.
-- **`mq.t3.*` on the RabbitMQ engine.** ActiveMQ-only; the smallest RabbitMQ
-  broker is `mq.m7g.medium`.
+- **`mq.t3.*` on the RabbitMQ engine.** `mq.t3.micro` is closed to new RabbitMQ
+  brokers and `mq.t2.*` is not offered; the smallest RabbitMQ broker is
+  `mq.m7g.medium`.
+- **A 4.x `engine_version` on a non-`mq.m7g` type.** RabbitMQ 4.2 and later run
+  only on `mq.m7g.*`; the module precondition fails the plan, so an env that
+  moves `engine_version` to 4.x must first move `host_instance_type` to
+  `mq.m7g.*` while still on 3.13 (step 1 of the module's UPGRADE-GUIDE).
 - **DocumentDB below `db.t3.medium`.** The micro/small range does not exist for
   the service.

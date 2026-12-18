@@ -6,6 +6,10 @@
 > later change invalidated something recorded here, the change is flagged inline
 > rather than edited away.
 
+> **Version note.** Test 1 used `mq.t3.micro` and Test 2 used `mq.m5.large`, both on RabbitMQ 3.13. RabbitMQ 4.x now
+> requires `mq.m7g.*`, and the module defaults changed to 4.3 on `mq.m7g.large`;
+> read the instance types and engine versions below as they were on that date.
+
 ## Test Summary - 2026-02-04
 
 All tests **PASSED**. The module correctly implements single-instance and cluster mode deployments.
@@ -22,15 +26,15 @@ All tests **PASSED**. The module correctly implements single-instance and cluste
 > now requires Terraform >= 1.5.0 and AWS provider >= 5.83.0).
 
 > **Correction — `mq.t3.micro` (added after a real apply failed).** Test 1 below
-> records a `SINGLE_INSTANCE` broker on `mq.t3.micro` as PASS. That instance type
-> is **ActiveMQ-only**: AmazonMQ rejects it for the RabbitMQ engine in *every*
-> deployment mode with
+> records a `SINGLE_INSTANCE` broker on `mq.t3.micro` as PASS. AWS ran
+> RabbitMQ on single-instance `mq.t3.micro` from the 2020 launch, which is
+> consistent with this PASS. It has since closed the type to new RabbitMQ brokers
+> and existing ones reached end of support on 2026-10-01; a later apply was rejected with
 > `Broker engine type [RabbitMQ] does not support host instance type [mq.t3.micro]`.
 > The row is left as originally written because this file is a record of what was
-> run, but treat the instance type in it as wrong — whatever that test actually
-> exercised, it was not a RabbitMQ broker on `mq.t3.micro`. RabbitMQ accepts only
-> the `mq.m5.*` and `mq.m7g.*` families, of which `mq.m7g.medium` is the smallest,
-> and the module now rejects anything else at plan time. The topology conclusions
+> run; treat Test 1's instance type as no longer valid. RabbitMQ runs on
+> `mq.m5.*` (3.13 only) and `mq.m7g.*` (3.13 and 4.x), of which
+> `mq.m7g.medium` is the smallest, and the module now rejects anything else at plan time. The topology conclusions
 > in Tests 2+ are unaffected.
 
 ---
@@ -175,7 +179,7 @@ used, which they replace, are in the second column.
    ```bash
    # Update envs/dev.tfvars with:
    # broker_deployment_mode = "CLUSTER_MULTI_AZ"
-   # host_instance_type = "mq.m5.large"
+   # host_instance_type = "mq.m7g.large"
    
    terraform apply -var-file=envs/dev.tfvars
    terraform output is_cluster_mode  # Should be: true

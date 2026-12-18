@@ -5,7 +5,8 @@
 # Migrated from the pre-v2 examples/aws/amazonmq stack (removed in v2),
 # preserving the SINGLE_INSTANCE /
 # CLUSTER_MULTI_AZ support, the one-subnet-per-AZ spreading logic and the four
-# lifecycle preconditions that catch the AWS-side constraints at plan time.
+# pre-v2 lifecycle preconditions (plus the RabbitMQ 4.x / mq.m7g precondition
+# added since) that catch the AWS-side constraints at plan time.
 #
 # TWO DIFFERENT "MODES" LIVE IN THIS MODULE - do not conflate them:
 #   var.mode                   -> Lerian sharing contract: dedicated | shared
@@ -53,12 +54,16 @@ locals {
   # Host instance types AmazonMQ offers for the RabbitMQ engine, per
   #   aws mq describe-broker-instance-options --engine-type RABBITMQ
   #
-  # Two things this list makes explicit, both of which the pre-v2 stack got wrong:
-  #   1. mq.t2.* / mq.t3.* are ActiveMQ-ONLY. RabbitMQ rejects them in EVERY
-  #      deployment mode - not just under CLUSTER_MULTI_AZ. The old
-  #      "mq.t3.micro works for SINGLE_INSTANCE" assumption fails the
-  #      CreateBroker call outright.
-  #   2. Every type below supports BOTH SINGLE_INSTANCE and CLUSTER_MULTI_AZ.
+  # Things this list makes explicit:
+  #   1. RabbitMQ 4.x runs ONLY on mq.m7g.* (every size, mq.m7g.medium
+  #      included). mq.m5.* runs only 3.13, and AWS stops creating 3.13 and
+  #      mq.m5 RabbitMQ brokers on 2027-02-08 and retires mq.m5 for RabbitMQ on
+  #      2027-03-22. The engine-major precondition on the broker enforces it.
+  #   2. mq.t3.micro is not an option for RabbitMQ: AWS no longer creates
+  #      RabbitMQ brokers on it, and existing ones reached end of support on
+  #      2026-10-01. mq.t2.* is not offered for RabbitMQ. The old
+  #      "mq.t3.micro works for SINGLE_INSTANCE" assumption fails CreateBroker.
+  #   3. Every type below supports BOTH SINGLE_INSTANCE and CLUSTER_MULTI_AZ.
   #      There is no RabbitMQ type that is single-only, so the deployment mode
   #      does not narrow this list at all.
   #
@@ -67,14 +72,23 @@ locals {
   # families, and a closed list would false-reject a brand new (valid) size at
   # plan time. The exact list below is carried only to make the error message
   # actionable. Revisit supported_instance_families when AWS ships a new
-  # RabbitMQ family - a further Graviton generation, say.
+  # RabbitMQ family - a further Graviton generation, say. A new family usually
+  # belongs in rabbitmq4_instance_families too.
   supported_instance_families = ["mq.m5.", "mq.m7g."]
+
+  # Families that can run RabbitMQ 4.x. Kept separate from the list above because
+  # a family can run 3.13 without running 4.x (mq.m5 today).
+  rabbitmq4_instance_families = ["mq.m7g."]
 
   supported_instance_types = [
     "mq.m5.large", "mq.m5.xlarge", "mq.m5.2xlarge", "mq.m5.4xlarge",
     "mq.m7g.medium", "mq.m7g.large", "mq.m7g.xlarge", "mq.m7g.2xlarge",
     "mq.m7g.4xlarge", "mq.m7g.8xlarge", "mq.m7g.12xlarge", "mq.m7g.16xlarge",
   ]
+
+  # Major part of engine_version ("4.3" -> 4). An unparsable value yields 0, so
+  # the 4.x rule below stays out of the way and AWS reports the bad version.
+  engine_major_version = try(tonumber(split(".", var.engine_version)[0]), 0)
 
   host_instance_type_supported = anytrue([
     for family in local.supported_instance_families :
@@ -168,8 +182,15 @@ locals {
     : flatten([for b in data.aws_mq_broker.shared : b.instances[*].console_url])
   )
 
-  amqp_endpoint_raw = try(local.broker_endpoints[0], null)
-  broker_host       = try(regex("^[a-z]+://(?P<host>[^:/]+)", local.amqp_endpoint_raw).host, null)
+  # Pick the AMQPS endpoint by scheme, not by position. On RabbitMQ 4.2+ the
+  # provider also lists a Prometheus https endpoint, and before aws provider
+  # 6.52.0 its order was not deterministic.
+  amqp_endpoint_raw = try(
+    [for e in local.broker_endpoints : e if startswith(e, "amqps://")][0],
+    local.broker_endpoints[0],
+    null
+  )
+  broker_host = try(regex("^[a-z]+://(?P<host>[^:/]+)", local.amqp_endpoint_raw).host, null)
 
   # AMQPS is the only AMQP listener AmazonMQ exposes for RabbitMQ.
   default_amqp_port = var.port
@@ -388,14 +409,24 @@ resource "aws_mq_broker" "main" {
     }
 
     # AmazonMQ only offers the mq.m5.* and mq.m7g.* families to the RabbitMQ
-    # engine. Anything else - mq.t3.micro above all, which the pre-v2 stack used
-    # as its dev default - plans cleanly and then fails CreateBroker with
+    # engine (mq.m5.* only for 3.13). Anything else - mq.t3.micro above all,
+    # which the pre-v2 stack used as its dev default - plans cleanly and then
+    # fails CreateBroker with
     # "Broker engine type [RabbitMQ] does not support host instance type [...]".
     # This supersedes the old check, which only rejected mq.t3.* under
     # CLUSTER_MULTI_AZ and so let the broken dev shape through.
     precondition {
       condition     = local.host_instance_type_supported
-      error_message = "host_instance_type '${var.host_instance_type}' is not offered for the RabbitMQ engine. AmazonMQ accepts only the ${join(" and ", local.supported_instance_families)}* families here: ${join(", ", local.supported_instance_types)}. mq.m7g.medium is the smallest. Note that mq.t2.* / mq.t3.* are ActiveMQ-only and are rejected in EVERY deployment mode, SINGLE_INSTANCE included."
+      error_message = "host_instance_type '${var.host_instance_type}' is not offered for the RabbitMQ engine. AmazonMQ accepts only the ${join(" and ", local.supported_instance_families)}* families here: ${join(", ", local.supported_instance_types)}. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to 3.13. mq.t3.micro is no longer offered for RabbitMQ and mq.t2.* is not offered for RabbitMQ; mq.m7g.medium is the smallest type AWS still creates. This applies in EVERY deployment mode, SINGLE_INSTANCE included."
+    }
+
+    # RabbitMQ 4.x does not run on mq.m5.*. Without this check the plan is clean
+    # and CreateBroker (or the in-place engine change) is rejected by AWS. The
+    # reverse is not enforced: 3.13 on mq.m7g is valid and is the first step of
+    # the 3.13 -> 4.x upgrade path.
+    precondition {
+      condition     = local.engine_major_version < 4 || anytrue([for f in local.rabbitmq4_instance_families : startswith(var.host_instance_type, f)])
+      error_message = "engine_version '${var.engine_version}' (RabbitMQ 4.x) requires host_instance_type in the ${join(" / ", local.rabbitmq4_instance_families)}* family, but got '${var.host_instance_type}'. AmazonMQ runs RabbitMQ 4.x only on mq.m7g.*. Set host_instance_type to mq.m7g.large (or another mq.m7g.* size), or keep engine_version = \"3.13\" for a broker that must stay on mq.m5.*."
     }
 
     precondition {

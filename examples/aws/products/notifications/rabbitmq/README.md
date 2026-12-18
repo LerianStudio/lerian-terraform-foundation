@@ -134,16 +134,25 @@ ingress allow list, not by the port list; leave it on.
 
 ## Instance types
 
-The RabbitMQ engine accepts **only** the `mq.m5.*` and `mq.m7g.*` families.
-`mq.t2.*` and `mq.t3.*` are ActiveMQ-only and AmazonMQ rejects them for RabbitMQ
-in *every* deployment mode, `SINGLE_INSTANCE` included. The module catches this
-with a plan-time precondition.
+RabbitMQ 4.x, the default `engine_version` here (`"4.3"`), runs only on the
+`mq.m7g.*` family. `mq.m5.*` is accepted only for a broker still pinned to `3.13`;
+the module catches a 4.x `engine_version` on any other type with a plan-time
+precondition. `mq.t3.micro` is not an option for RabbitMQ (AWS no longer creates
+RabbitMQ brokers on it; existing ones reached end of support on 2026-10-01) and
+`mq.t2.*` is not offered for RabbitMQ.
 
-`mq.m7g.medium` is the smallest RabbitMQ type there is — roughly USD 100/month,
+`mq.m7g.medium` is the smallest RabbitMQ type AWS still creates — roughly USD 100/month,
 more than the notifications database and cache put together. Dev's only saving
 is the node count (`SINGLE_INSTANCE`, one broker instead of three), not a
 cheaper type. If that is unacceptable for an ephemeral environment, set
 `mode = "shared"` and consume `products/shared-resources/rabbitmq`.
+
+An environment that already has a broker keeps its own `envs/<env>.tfvars`, which
+must pin `engine_version = "3.13"` and its `host_instance_type` explicitly: AWS
+rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to 4.3, after the
+move to `mq.m7g.*`). For the 4.x behaviour changes and the upgrade steps see the
+module README and `docs/UPGRADE-GUIDE.md` of
+`examples/aws/_modules/rabbitmq-amazonmq`.
 
 ## Shared mode
 

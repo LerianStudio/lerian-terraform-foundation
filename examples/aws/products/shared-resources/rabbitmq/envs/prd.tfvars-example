@@ -1,9 +1,12 @@
 ################################################################################
 # products/shared-resources/rabbitmq — prd
 #
-# CLUSTER_MULTI_AZ on mq.m5.large: three nodes, one per AZ, managed by AmazonMQ.
-# Roughly USD 660/month. mq.m5.large is a sizing decision, not a topology
-# requirement — the smaller mq.m7g.medium clusters just as well.
+# CLUSTER_MULTI_AZ on mq.m7g.large: three nodes, one per AZ, managed by AmazonMQ.
+# Roughly USD 600/month (ESTIMATE, us-east-1 on-demand: 3 nodes x mq.m7g.large
+# at 730 h, plus a small per-node volume). mq.m7g.large is a sizing decision,
+# not a topology requirement — the deployment mode does not constrain the type.
+# mq.m7g.medium can also run CLUSTER_MULTI_AZ, but on 4.x it gets 5 GB of disk and
+# 100 connections per node and 100 queues by default, and AWS rates it for evaluation.
 #
 # THESE SIZES ARE A STARTING POINT, NOT A RECOMMENDATION. A SHARED broker
 # carries the traffic of every product pointed at it. Selecting instance types
@@ -11,6 +14,10 @@
 # repository README.
 #
 # Copy to prd.tfvars before use.
+#
+# Disk: an mq.m7g.large cluster node gets a 15 GB disk by
+# default (mq.m5.large had 200 GB). Terraform cannot raise it yet, so size queue
+# backlogs accordingly. See the rabbitmq-amazonmq module README.
 ################################################################################
 
 region      = "us-east-1"
@@ -54,8 +61,8 @@ allowed_cidr_blocks        = []
 broker_deployment_mode   = "CLUSTER_MULTI_AZ"
 append_deployment_suffix = true
 
-host_instance_type = "mq.m5.large"
-engine_version     = "3.13"
+host_instance_type = "mq.m7g.large"
+engine_version     = "4.3"
 mq_admin_user      = "rabbitmqadmin"
 
 port                   = 5671
@@ -63,12 +70,13 @@ console_port           = 443
 enable_console_ingress = true
 
 ################################################################################
-# Auto minor version upgrades are OFF in prd: an unattended broker restart is a
-# message-loss window for every consuming product that is not using publisher
-# confirms. Upgrade in a planned change instead.
+# Auto minor version upgrades must stay ON: AWS requires
+# auto_minor_version_upgrade = true for RabbitMQ 3.13 and later, and CreateBroker
+# fails otherwise. It only moves patch versions, inside the maintenance window;
+# apply_immediately = false keeps engine and instance changes there too.
 ################################################################################
 
-auto_minor_version_upgrade = false
+auto_minor_version_upgrade = true
 apply_immediately          = false
 enable_general_logs        = true
 

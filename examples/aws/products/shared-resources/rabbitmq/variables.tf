@@ -185,13 +185,13 @@ variable "append_deployment_suffix" {
 }
 
 variable "engine_version" {
-  description = "RabbitMQ engine version of the shared broker."
+  description = "RabbitMQ engine version as major.minor. 4.x requires an mq.m7g.* host_instance_type. An existing 3.13 broker must pin \"3.13\"; AWS rejects a direct 3.13 -> 4.3 change (see the module docs/UPGRADE-GUIDE.md)."
   type        = string
-  default     = "3.13"
+  default     = "4.3"
 }
 
 variable "host_instance_type" {
-  description = "Instance type of the shared broker. The RabbitMQ engine only accepts the mq.m5.* and mq.m7g.* families, and accepts all of them in BOTH deployment modes; mq.t2.* / mq.t3.* are ActiveMQ-only and AWS rejects them for RabbitMQ in every mode, SINGLE_INSTANCE included. mq.m7g.medium is the smallest RabbitMQ type there is — roughly USD 100/month — which is why it is the default and why RabbitMQ has no cheap corner. The module enforces the family at plan time."
+  description = "Instance type of the shared broker. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to engine_version 3.13 (AWS stops creating 3.13 and mq.m5 RabbitMQ brokers on 2027-02-08 and retires mq.m5 for RabbitMQ on 2027-03-22). Every size works in BOTH deployment modes. mq.t3.micro is not an option for RabbitMQ: AWS no longer creates RabbitMQ brokers on it, and existing ones reached end of support on 2026-10-01; mq.t2.* is not offered for RabbitMQ. mq.m7g.medium is the smallest RabbitMQ type AWS still creates — roughly USD 100/month — which is why it is the default and why RabbitMQ has no cheap corner. The module enforces the 4.x / mq.m7g.* rule at plan time."
   type        = string
   default     = "mq.m7g.medium"
 }
@@ -203,7 +203,7 @@ variable "mq_admin_user" {
 }
 
 variable "auto_minor_version_upgrade" {
-  description = "Let AmazonMQ apply minor engine upgrades to the shared broker automatically. Consider false in prd: an unattended broker restart is a message-loss window for every consuming product that is not using publisher confirms."
+  description = "Let AmazonMQ apply patch upgrades to the shared broker automatically. Keep true: AWS requires it for RabbitMQ 3.13 and later (the provider default is false, so it is set explicitly). AWS applies only patch versions, and only inside the broker's maintenance window. That is independent of apply_immediately, which only controls when changes made through Terraform take effect."
   type        = bool
   default     = true
 }

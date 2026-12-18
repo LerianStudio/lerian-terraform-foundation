@@ -1,10 +1,14 @@
 ################################################################################
 # products/notifications/rabbitmq — stg
 #
-# CLUSTER_MULTI_AZ on mq.m5.large: the first topology that exercises a real
+# CLUSTER_MULTI_AZ on mq.m7g.large: the first topology that exercises a real
 # cluster. Three broker nodes instead of dev's one.
 #
 # Copy to stg.tfvars before use.
+#
+# Disk: an mq.m7g.large cluster node gets a 15 GB disk by
+# default (mq.m5.large had 200 GB). Terraform cannot raise it yet, so size queue
+# backlogs accordingly. See the rabbitmq-amazonmq module README.
 ################################################################################
 
 region      = "us-east-1"
@@ -50,7 +54,7 @@ console_port           = 443
 enable_console_ingress = true
 
 ################################################################################
-# Broker — CLUSTER_MULTI_AZ on mq.m5.large
+# Broker — CLUSTER_MULTI_AZ on mq.m7g.large
 #
 # append_deployment_suffix stays true: it is what makes the SINGLE_INSTANCE ->
 # CLUSTER_MULTI_AZ migration a side-by-side procedure (the -single and -cluster
@@ -62,8 +66,8 @@ enable_console_ingress = true
 
 broker_deployment_mode   = "CLUSTER_MULTI_AZ"
 append_deployment_suffix = true
-host_instance_type       = "mq.m5.large"
-engine_version           = "3.13"
+host_instance_type       = "mq.m7g.large"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
 auto_minor_version_upgrade = true

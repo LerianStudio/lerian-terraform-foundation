@@ -1,12 +1,11 @@
 ################################################################################
 # products/reporter/rabbitmq — dev
 #
-# There is no cheap AmazonMQ RabbitMQ broker. The engine only accepts the
-# mq.m5.* and mq.m7g.* families, so the floor is a SINGLE_INSTANCE
-# mq.m7g.medium at roughly USD 100/month (us-east-1 on-demand, ESTIMATE —
-# price it against the AWS Pricing Calculator before committing). mq.t3.micro
-# is an ActiveMQ-ONLY type: cheap, and refused for RabbitMQ in every
-# deployment mode.
+# There is no cheap AmazonMQ RabbitMQ broker. RabbitMQ 4.x runs only on
+# mq.m7g.*, and mq.t3.micro is closed to new RabbitMQ brokers (AWS ended support
+# for it on 2026-10-01), so the floor is a SINGLE_INSTANCE mq.m7g.medium at
+# roughly USD 100/month (us-east-1 on-demand, ESTIMATE — price it against the
+# AWS Pricing Calculator before committing).
 #
 # reporter's worker is KEDA-driven off this broker's queue depth, so the
 # broker is not optional even in dev: with no broker the ScaledJob never
@@ -60,18 +59,21 @@ enable_console_ingress = true
 ################################################################################
 # Broker — SINGLE_INSTANCE on mq.m7g.medium
 #
-# mq.m7g.medium is the smallest type the RabbitMQ engine offers, and it supports
-# CLUSTER_MULTI_AZ exactly as well as SINGLE_INSTANCE: for RabbitMQ the deployment
+# mq.m7g.medium is the smallest type AWS still creates for RabbitMQ, and it supports
+# CLUSTER_MULTI_AZ as well as SINGLE_INSTANCE: for RabbitMQ the deployment
 # mode does not constrain the instance type at all. What dev saves by staying
 # SINGLE_INSTANCE is the node count — one broker instead of three.
+# (On 4.x a medium cluster node gets only 5 GB of disk and AWS rates the size for
+# evaluation, so treat it as a rehearsal size.)
 #
-# The module rejects any type outside mq.m5.* / mq.m7g.* at plan time.
+# The module rejects any type outside mq.m5.* / mq.m7g.* at plan time, and
+# rejects mq.m5.* for any engine_version of 4.x or later.
 ################################################################################
 
 broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 host_instance_type       = "mq.m7g.medium"
-engine_version           = "3.13"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
 auto_minor_version_upgrade = true

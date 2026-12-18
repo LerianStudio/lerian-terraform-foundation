@@ -490,9 +490,9 @@ selections.* Price these against your own AWS Pricing Calculator.
 | `postgres/` | `db.t4g.micro`, single-AZ, 20 GB — **~USD 15/mo** | `db.m7g.large` Multi-AZ + `db.m7g.large` replica, 100 GB — **~USD 450/mo** |
 | `valkey/` | `cache.t4g.micro` × 1 — **~USD 12/mo** | `cache.m7g.large` × 3 Multi-AZ — **~USD 350/mo** |
 | `documentdb/` | `db.t3.medium` × 1 — **~USD 60/mo** | `db.r6g.large` × 3 — **~USD 650/mo** |
-| `rabbitmq/` | `mq.m7g.medium` SINGLE — **~USD 100/mo** | `mq.m5.large` CLUSTER_MULTI_AZ — **~USD 660/mo** |
+| `rabbitmq/` | `mq.m7g.medium` SINGLE — **~USD 100/mo** | `mq.m7g.large` CLUSTER_MULTI_AZ — **~USD 600/mo** |
 | `msk/` | `kafka.t3.small` × 3 — **~USD 105/mo** | `kafka.m7g.large` × 3, 500 GB each — **~USD 630/mo** |
-| **all five** | **~USD 290/mo** | **~USD 2,700/mo** |
+| **all five** | **~USD 290/mo** | **~USD 2,680/mo** |
 
 The old single-root tfvars enabled only `postgres` and `valkey` in dev — about
 USD 30/month — and left the other three off. **The equivalent now is applying
@@ -511,14 +511,13 @@ Where the money is, and why there is no cheaper corner:
   brokers is the minimum** unless `msk/`'s `subnet_ids` is narrowed to exactly
   two — which cannot be written into a committed example, because the ids are
   generated. On top of that, streaming is off by default in the charts.
-- **RabbitMQ.** AmazonMQ offers the RabbitMQ engine only the `mq.m5.*` and
-  `mq.m7g.*` families; **`mq.m7g.medium` is the smallest, at roughly USD
-  100/month**. The burstable `mq.t2.*` / `mq.t3.*` types are **ActiveMQ-only**
-  and AWS rejects them for RabbitMQ in **every** deployment mode,
-  `SINGLE_INSTANCE` included — a module precondition asserts this at plan time.
-  Every valid type clusters, so `CLUSTER_MULTI_AZ` does not force a bigger
-  instance; it triples the node count. `mq.m5.large` in prd is a capacity
-  decision on top of that.
+- **RabbitMQ.** RabbitMQ 4.x runs only on `mq.m7g.*` (`mq.m5.*` is
+  accepted only for a broker still pinned to 3.13); **`mq.m7g.medium` is the
+  smallest AWS still creates, at roughly USD 100/month**. `mq.t3.micro` is closed
+  to new RabbitMQ brokers and `mq.t2.*` is not offered for RabbitMQ — a module
+  precondition asserts the type at plan time. Every valid type clusters, so
+  `CLUSTER_MULTI_AZ` does not force a bigger instance; it triples the node count.
+  `mq.m7g.large` in prd is a capacity decision on top of that.
 - **PostgreSQL: Performance Insights is not available on `db.t4g.micro`.** AWS
   excludes t2/t3/t4g micro and small. The module rejects the combination at plan
   time.

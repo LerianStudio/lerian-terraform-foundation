@@ -12,12 +12,25 @@ environment, owned by `product = "shared"`, consumed by any number of products.
 | State key | `aws/products/shared-resources/rabbitmq/terraform.tfstate` |
 | dev cost | `mq.m7g.medium`, SINGLE_INSTANCE — **~USD 100/month** |
 
-**Optional, and there is no cheap broker.** The RabbitMQ engine only accepts the
-`mq.m5.*` and `mq.m7g.*` families; `mq.m7g.medium` is the smallest of them. The
-burstable `mq.t2.*` / `mq.t3.*` types are **ActiveMQ-only** and AWS rejects them
-for RabbitMQ in *every* deployment mode, `SINGLE_INSTANCE` included — the module
-asserts the family at plan time rather than letting `CreateBroker` fail. dev's
-only lever is the node count.
+**Optional, and there is no cheap broker.** RabbitMQ 4.x runs only on `mq.m7g.*`;
+`mq.m5.*` is accepted only for a broker still pinned to 3.13. `mq.m7g.medium` is
+the smallest RabbitMQ type AWS still creates: `mq.t3.micro` is closed to new
+RabbitMQ brokers (existing ones reached end of support on 2026-10-01) and
+`mq.t2.*` is not offered for RabbitMQ. The module asserts the type at plan time
+rather than letting `CreateBroker` fail. dev's only lever is the node count.
+
+New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
+(quorum is the default queue type, non-durable non-exclusive queues and global
+QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
+[`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
+`docs/UPGRADE-GUIDE.md`. An environment that already has a broker keeps its
+own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
+`host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`).
+
+A shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) reaches the 4.x
+default limits soonest: 100 connections and 10 vhosts. See the default limits in
+the module README, and "How a product consumes it" below.
 
 Applying this directory is what enables the tier; there is no `rabbitmq_enabled`
 toggle. Read [`../README.md`](../README.md) for the trade-offs.
@@ -87,7 +100,16 @@ this stack's job.
 
 The module creates **one** broker user. Per-product users and vhosts are created
 on the broker itself, outside Terraform — and on a shared broker, a vhost per
-product is the sane isolation boundary.
+product is the sane isolation boundary. That boundary has a ceiling on 4.x: the
+shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) defaults to 10 vhosts
+(the default `/` included) and 100 connections, so a vhost per product caps how
+many products one shared dev broker can hold. On `mq.m7g.medium` a configuration
+revision cannot lift that cap, because AWS sets the maximum for vhosts at 10 on
+that size (300 connections at most). Move the broker to a larger size to go beyond it:
+`mq.m7g.large` `SINGLE_INSTANCE` defaults to 50 vhosts and 1,500 connections,
+and a configuration revision can raise vhosts further, up to 1,500 on that size
+(this module does not manage configurations; see "Resource Limit Configuration"
+in the AmazonMQ developer guide).
 
 ---
 

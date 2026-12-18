@@ -1,15 +1,20 @@
 ################################################################################
 # products/midaz/rabbitmq — stg
 #
-# CLUSTER_MULTI_AZ on mq.m5.large: the first topology that exercises a real
+# CLUSTER_MULTI_AZ on mq.m7g.large: the first topology that exercises a real
 # cluster. Three broker nodes instead of dev's one, on a larger type than dev's
 # mq.m7g.medium — this is the step where the cost of the broker becomes visible.
 #
-# mq.m5.large is a sizing decision, not a floor: for RabbitMQ the deployment mode
-# does not constrain the instance type, and mq.m7g.medium clusters perfectly well
-# if stg only needs to rehearse the topology.
+# mq.m7g.large is a sizing decision, not a floor: for RabbitMQ the deployment mode
+# does not constrain the instance type, and mq.m7g.medium can also run
+# CLUSTER_MULTI_AZ (on 4.x with 5 GB of disk and lower default limits per node,
+# so treat it as a rehearsal size) if stg only needs to rehearse the topology.
 #
 # Copy to stg.tfvars before use.
+#
+# Disk: an mq.m7g.large cluster node gets a 15 GB disk by
+# default (mq.m5.large had 200 GB). Terraform cannot raise it yet, so size queue
+# backlogs accordingly. See the rabbitmq-amazonmq module README.
 ################################################################################
 
 region      = "us-east-1"
@@ -47,7 +52,7 @@ console_port           = 443
 enable_console_ingress = true
 
 ################################################################################
-# Broker — CLUSTER_MULTI_AZ on mq.m5.large
+# Broker — CLUSTER_MULTI_AZ on mq.m7g.large
 #
 # append_deployment_suffix stays true: it is what makes the SINGLE_INSTANCE ->
 # CLUSTER_MULTI_AZ migration a side-by-side procedure (the -single and -cluster
@@ -57,8 +62,8 @@ enable_console_ingress = true
 
 broker_deployment_mode   = "CLUSTER_MULTI_AZ"
 append_deployment_suffix = true
-host_instance_type       = "mq.m5.large"
-engine_version           = "3.13"
+host_instance_type       = "mq.m7g.large"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
 auto_minor_version_upgrade = true

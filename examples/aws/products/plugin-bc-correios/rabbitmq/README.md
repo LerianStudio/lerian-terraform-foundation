@@ -94,8 +94,8 @@ the safe half to copy. Note `amqps`, not `amqp`.
   connects through `RABBITMQ_URL`.
 - **The bundled subchart image is RabbitMQ 4.0.5** (the other two products ship
   3.13.6). That is the in-cluster broker's version and has no bearing on
-  AmazonMQ, which does not offer 4.x — `engine_version = "3.13"` here is the
-  AmazonMQ-supported version. Do not "align" the two.
+  AmazonMQ, which runs 4.3 here (`engine_version = "4.3"`) — the two versions
+  are unrelated. Do not "align" them.
 - `global.externalRabbitmqDefinitions` bootstraps the user, vhost and permissions
   over the management API. Set its `connection.protocol` to `https` and
   `connection.port` to `443` when pointing it at AmazonMQ.
@@ -104,11 +104,22 @@ the safe half to copy. Note `amqps`, not `amqp`.
 ## Cost
 
 `mq.m7g.medium`, SINGLE_INSTANCE, roughly **USD 100/month** in dev — the most
-expensive datastore in the product, and there is no cheaper option. The RabbitMQ
-engine only accepts the `mq.m5.*` and `mq.m7g.*` families; `mq.t3.micro`
-(~USD 20/month) is **ActiveMQ-only** and AmazonMQ refuses it for RabbitMQ in every
-deployment mode. The only dev lever is the node count, which is why dev stays
+expensive datastore in the product, and there is no cheaper option. RabbitMQ 4.x
+runs only on `mq.m7g.*` (`mq.m5.*` is accepted only for a broker still pinned to
+3.13), and `mq.t3.micro` is closed to new RabbitMQ brokers, so `mq.m7g.medium` is
+the floor. The only dev lever is the node count, which is why dev stays
 SINGLE_INSTANCE. *Estimates — price them against the AWS Pricing Calculator.*
+
+## Engine version
+
+New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
+(quorum is the default queue type, non-durable non-exclusive queues and global
+QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
+[`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
+`docs/UPGRADE-GUIDE.md`. An environment that already has a broker keeps its
+own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
+`host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`).
 
 ## Validation
 

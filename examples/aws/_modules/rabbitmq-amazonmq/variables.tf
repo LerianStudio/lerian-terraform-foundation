@@ -152,15 +152,15 @@ variable "engine_type" {
 }
 
 variable "engine_version" {
-  description = "Version of the broker engine."
+  description = "RabbitMQ engine version as major.minor (for example \"4.3\"; AmazonMQ manages the patch level). RabbitMQ 4.x runs only on mq.m7g.* instance types, and a plan-time precondition enforces that. 3.13 is the last 3.x release; AWS ends support for it on 2027-06-15. An existing 3.13 broker must pin \"3.13\" explicitly and follow docs/UPGRADE-GUIDE.md: AWS rejects a direct 3.13 -> 4.3 change (the path is 3.13 -> 4.2 -> 4.3)."
   type        = string
-  default     = "3.13"
+  default     = "4.3"
 }
 
 variable "host_instance_type" {
-  description = "Broker instance type. The RabbitMQ engine only accepts the mq.m5.* and mq.m7g.* families, in BOTH deployment modes; mq.t2.* / mq.t3.* are ActiveMQ-only and fail CreateBroker. mq.m7g.medium is the smallest RabbitMQ type. A plan-time precondition enforces this."
+  description = "Broker instance type. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to 3.13. Both families work in SINGLE_INSTANCE and CLUSTER_MULTI_AZ. mq.t3.micro is no longer offered for RabbitMQ, and mq.m7g.medium is the smallest type AWS still creates. Plan-time preconditions enforce the family and the 4.x rule."
   type        = string
-  default     = "mq.m5.large"
+  default     = "mq.m7g.large"
 }
 
 variable "publicly_accessible" {
@@ -170,7 +170,7 @@ variable "publicly_accessible" {
 }
 
 variable "auto_minor_version_upgrade" {
-  description = "Enable automatic upgrades to new minor versions of the broker engine."
+  description = "Automatic patch upgrades, applied by AmazonMQ in the maintenance window. Must stay true: AWS requires it for RabbitMQ 3.13 and later (the provider default is false)."
   type        = bool
   default     = true
 }

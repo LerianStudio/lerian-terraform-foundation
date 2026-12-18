@@ -145,12 +145,25 @@ Getting it wrong is loud: the plan fails naming the broker it searched for.
 
 ## Instance types
 
-Only `mq.m5.*` and `mq.m7g.*`. `mq.t2.*` and `mq.t3.*` are ActiveMQ-only and
-AmazonMQ rejects them for RabbitMQ in *every* deployment mode; the module catches
-it with a plan-time precondition. `mq.m7g.medium` is the smallest there is.
+RabbitMQ 4.x runs only on `mq.m7g.*`; `mq.m5.*` is accepted only for a broker
+still pinned to 3.13 (AWS stops creating 3.13 and `mq.m5` RabbitMQ brokers on
+2027-02-08 and retires `mq.m5` for RabbitMQ on 2027-03-22). `mq.t3.micro` is not
+an option: AWS no longer creates RabbitMQ brokers on it. `mq.t2.*` is not offered
+for RabbitMQ. The module catches an invalid type, and `mq.m5.*` with a 4.x
+engine, with a plan-time precondition. `mq.m7g.medium` is the smallest AWS still
+creates.
 
 Dev's only saving is the node count (`SINGLE_INSTANCE`, one broker instead of
 three), not a cheaper type.
+
+New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
+(quorum is the default queue type, non-durable non-exclusive queues and global
+QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
+[`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
+`docs/UPGRADE-GUIDE.md`. An environment that already has a broker keeps its
+own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
+`host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`).
 
 ## Outputs
 

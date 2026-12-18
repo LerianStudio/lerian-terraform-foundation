@@ -1,11 +1,10 @@
 ################################################################################
 # products/plugin-bc-correios/rabbitmq — dev
 #
-# There is no cheap AmazonMQ RabbitMQ broker. The engine only accepts the
-# mq.m5.* and mq.m7g.* families, so the floor is a SINGLE_INSTANCE
-# mq.m7g.medium at roughly USD 100/month (us-east-1 on-demand, ESTIMATE).
-# mq.t3.micro is an ActiveMQ-ONLY type and AmazonMQ refuses it for RabbitMQ
-# in every deployment mode.
+# There is no cheap AmazonMQ RabbitMQ broker. RabbitMQ 4.x runs only on
+# mq.m7g.*, and mq.t3.micro is closed to new RabbitMQ brokers (AWS ended support
+# for it on 2026-10-01), so the floor is a SINGLE_INSTANCE mq.m7g.medium at
+# roughly USD 100/month (us-east-1 on-demand, ESTIMATE).
 #
 # For a dev environment that only needs the plugin to boot, mode = "shared"
 # against products/shared-resources/rabbitmq avoids a second USD 100 broker.
@@ -76,14 +75,14 @@ enable_console_ingress = true
 #
 # engine_version is the AMAZONMQ-supported version, which is not the same list as
 # upstream RabbitMQ. The chart's bundled subchart image is 4.0.5 — that is the
-# in-cluster broker's version and has no bearing on AmazonMQ, which does not
-# offer 4.x. Do not "align" the two.
+# in-cluster broker's version and has no bearing on AmazonMQ, which runs 4.3
+# here. Do not "align" the two.
 ################################################################################
 
 broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 host_instance_type       = "mq.m7g.medium"
-engine_version           = "3.13"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
 auto_minor_version_upgrade = true

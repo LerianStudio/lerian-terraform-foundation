@@ -498,13 +498,13 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing:
 *These are estimates. Price them against your own AWS Pricing Calculator before
 committing to a size.*
 
-RabbitMQ is the surprise in that table. AmazonMQ offers the RabbitMQ engine only
-the `mq.m5.*` and `mq.m7g.*` families, and `mq.m7g.medium` — the smallest of them
-— is roughly `USD 100/month`. The burstable `mq.t3.micro` that would have cost
-about `USD 20/month` is an **ActiveMQ-only** type: AmazonMQ refuses it for
-RabbitMQ in every deployment mode. There is no cheap AmazonMQ broker to fall back
-to, so dev's only lever is the node count (`SINGLE_INSTANCE`, one node instead of
-three).
+RabbitMQ is the surprise in that table. The examples create RabbitMQ 4.3 brokers,
+and RabbitMQ 4.x runs only on the `mq.m7g.*` family; `mq.m7g.medium` — the
+smallest — is roughly `USD 100/month`. The burstable `mq.t3.micro` is no longer an
+option: AWS no longer creates RabbitMQ brokers on it. There is no cheap AmazonMQ broker to fall back to, so dev's only
+lever is the node count (`SINGLE_INSTANCE`, one node instead of three). The 4.x
+behaviour changes and the upgrade path for an existing 3.13 broker are in the
+`rabbitmq-amazonmq` module README and `docs/UPGRADE-GUIDE.md`.
 
 DocumentDB has no cheap corner: `db.t3.medium` is the smallest class the service
 offers — the RDS micro/small range does not exist for it, and the module rejects
@@ -517,10 +517,11 @@ Two more sizing traps the modules catch at plan time rather than at apply time:
 - **Performance Insights on `db.t4g.micro`.** AWS does not offer it on
   t2/t3/t4g micro and small. `performance_insights_enabled` must be `false` on
   the dev PostgreSQL sizing.
-- **`mq.t3.*` on the RabbitMQ engine.** The burstable families are ActiveMQ-only.
-  AmazonMQ rejects them for RabbitMQ in *every* deployment mode, `SINGLE_INSTANCE`
-  included, so the smallest broker is `mq.m7g.medium`. The module validates the
-  instance-type family at plan time.
+- **`mq.t3.*` on the RabbitMQ engine.** `mq.t3.micro` is not an option for
+  RabbitMQ: AWS no longer creates RabbitMQ brokers on it, and `mq.t2.*` is not
+  offered. The smallest broker is `mq.m7g.medium`. RabbitMQ 4.x runs only on
+  `mq.m7g.*` (`mq.m5.*` only for a broker pinned to 3.13); the module validates
+  this at plan time.
 
 And one that only shows up in a real account: **`engine_version` on PostgreSQL
 stays MAJOR-only (`"16"`)**. Pinning a full minor is a maintenance trap — AWS

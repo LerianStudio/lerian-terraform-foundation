@@ -113,13 +113,23 @@ out. The exposure is bounded by the ingress allow list, not by the port list.
 
 ## Instance types
 
-Only `mq.m5.*` and `mq.m7g.*` are accepted by the RabbitMQ engine. `mq.t2.*` and
-`mq.t3.*` are ActiveMQ-only and AmazonMQ rejects them for RabbitMQ in *every*
-deployment mode, `SINGLE_INSTANCE` included; the module catches it with a
-plan-time precondition.
+RabbitMQ 4.x, the default `engine_version` here (`"4.3"`), runs only on the
+`mq.m7g.*` family. `mq.m5.*` is accepted only for a broker still pinned to `3.13`;
+the module catches a 4.x `engine_version` on any other type with a plan-time
+precondition. `mq.t3.micro` is not an option for RabbitMQ (AWS no longer creates
+RabbitMQ brokers on it; existing ones reached end of support on 2026-10-01) and
+`mq.t2.*` is not offered for RabbitMQ.
 
-`mq.m7g.medium` is the smallest there is. Dev's only saving is the node count
-(`SINGLE_INSTANCE`, one broker instead of three), not a cheaper type.
+`mq.m7g.medium` is the smallest RabbitMQ type AWS still creates. Dev's only saving
+is the node count (`SINGLE_INSTANCE`, one broker instead of three), not a cheaper
+type.
+
+An environment that already has a broker keeps its own `envs/<env>.tfvars`, which
+must pin `engine_version = "3.13"` and its `host_instance_type` explicitly: AWS
+rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to 4.3, after the
+move to `mq.m7g.*`). For the 4.x behaviour changes and the upgrade steps see the
+module README and `docs/UPGRADE-GUIDE.md` of
+`examples/aws/_modules/rabbitmq-amazonmq`.
 
 ## Broker topology is not created by Terraform
 

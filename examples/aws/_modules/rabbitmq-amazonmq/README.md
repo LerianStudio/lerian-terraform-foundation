@@ -40,18 +40,87 @@ is the one thing that does have to know it — see `shared_broker_name` under
 | `aws_secretsmanager_secret` | `{product}-{env}-rabbitmq/password` |
 
 Preserved from the pre-v2 stack: both topologies, the one-subnet-per-AZ spreading
-(`subnets_by_az` grouping, capped at the RabbitMQ maximum of 3), and all four
-`lifecycle precondition` blocks, which catch AWS constraints at plan time instead
-of ten minutes into an apply:
+(`subnets_by_az` grouping, capped at the RabbitMQ maximum of 3), and the
+four pre-v2 `lifecycle precondition` blocks, which catch AWS constraints at plan
+time instead of ten minutes into an apply. A fifth, the engine-major rule, was
+added for RabbitMQ 4.x (see below):
 
 1. `ACTIVE_STANDBY_MULTI_AZ` rejected (ActiveMQ only).
 2. `host_instance_type` outside the `mq.m5.*` / `mq.m7g.*` families rejected —
-   in **both** topologies, since those are the only families AmazonMQ offers the
-   RabbitMQ engine. This supersedes the pre-v2 check, which only rejected
-   `mq.t3.*` under `CLUSTER_MULTI_AZ` and therefore let a `SINGLE_INSTANCE`
-   `mq.t3.micro` plan cleanly and fail `CreateBroker` on apply.
+   in **both** topologies, since those are the only families AmazonMQ still
+   creates RabbitMQ brokers on. This supersedes the pre-v2 check, which only
+   rejected `mq.t3.*` under `CLUSTER_MULTI_AZ` and therefore let a
+   `SINGLE_INSTANCE` `mq.t3.micro` plan cleanly and fail `CreateBroker` on apply.
+   `mq.t3.micro` is not an option for RabbitMQ: AWS no longer creates RabbitMQ
+   brokers on it, and existing ones reached end of support on 2026-10-01.
+   `mq.t2.*` is not offered for RabbitMQ.
 3. `CLUSTER_MULTI_AZ` requires subnets in >= 2 distinct AZs.
 4. At least one subnet must be found.
+5. An `engine_version` whose major is 4 or higher requires a `mq.m7g.*`
+   `host_instance_type`. AmazonMQ runs RabbitMQ 4.x only on `mq.m7g.*`, and
+   without this check the plan is clean and AWS rejects the apply. The reverse is
+   not enforced: 3.13 on `mq.m7g.*` is valid.
+
+## RabbitMQ 4 on AmazonMQ
+
+New brokers default to RabbitMQ 4.3 on `mq.m7g.*` (Graviton). What that changes:
+
+- **Instance family.** RabbitMQ 4.x runs only on `mq.m7g.*`, every size
+  (`mq.m7g.medium` is the smallest). `mq.m5.*` runs only 3.13 and is accepted
+  here only for a broker still pinned to `"3.13"`. AWS stops creating 3.13 and
+  `mq.m5` RabbitMQ brokers on 2027-02-08. `mq.m7g`, and so RabbitMQ 4.x, is not
+  offered in `eu-south-1` (Milan) or `ca-west-1` (Calgary); check the region
+  before you apply the defaults there.
+- **Default queue type is quorum.** A queue declared without an `x-queue-type`
+  argument becomes a quorum queue. Quorum queues have a default redelivery limit
+  of 20, after which a message is dead-lettered or dropped. Plain (non-mirrored)
+  classic queues are still supported as a non-replicated type; classic mirrored
+  queues are not.
+- **Removed or changed in 4.3.** Transient non-exclusive queues (non-durable and
+  non-exclusive) are rejected; global QoS (`basic.qos` with `global=true`) is
+  rejected, so use per-consumer prefetch; classic queue v1 storage
+  (`x-queue-version=1`) is removed, though AmazonMQ has enforced v2 since 3.12;
+  and `consumer_timeout` no longer applies to classic queues (it still applies to
+  quorum queues). Quorum queue priority becomes strict (levels 0-31), so
+  lower-priority messages can starve.
+- **From 4.2 on.** Clients using `amqplib` older than 0.10.7, or a `frame_max`
+  below 8192, cannot connect, and the default resource limits below apply.
+- **No per-queue CloudWatch metrics.** Broker-level and per-node metrics remain;
+  for per-queue data use the Prometheus endpoint (RabbitMQ 4.2+), served over
+  HTTPS on ports 16001-16003 with the broker's credentials. The `endpoints`
+  output also lists that extra `https` endpoint on 4.x; the module picks the
+  `amqps://` entry for `amqp_endpoint`, `port` and the Helm values, so the
+  ordering of the list does not matter. Scraping it from inside the VPC needs a
+  matching security-group ingress rule, which this module does not add.
+- **Lower default resource limits.** For `CLUSTER_MULTI_AZ` on `mq.m7g.large`:
+  500 connections and 1,500 channels per node, 10 consumers per channel, 1,000
+  queues, 50 vhosts, 512 KiB (524288-byte) maximum message size. For
+  `SINGLE_INSTANCE` on `mq.m7g.large`: 1,500 connections, 4,500 channels, 1,000
+  queues. `mq.m7g.medium` is lower still (cluster: 100 connections, 300 channels,
+  100 queues). `SINGLE_INSTANCE` on `mq.m7g.medium` (every dev example): 100
+  connections, 500 channels, 10 consumers per channel, 500 queues, 10 vhosts.
+  Limits can be raised through a configuration revision once the broker is on
+  4.x; this module does not manage one. On `mq.m7g.medium`, though, 10 vhosts
+  is also the hard maximum: a configuration revision cannot raise it (AWS page
+  `rabbitmq-resource-hard-limit.html`). Anything that creates a vhost per
+  product or per tenant counts against it; Tenant Manager, for one, creates
+  vhosts for the tenants it onboards. The full tables are on the AWS page
+  "Amazon MQ for RabbitMQ default resource limits".
+- **Disk per node.** `SINGLE_INSTANCE` on every `mq.m7g.*` size gets a fixed
+  200 GB volume. `CLUSTER_MULTI_AZ` defaults per node are 5 GB (medium), 15 GB
+  (large) and 25 GB (xlarge), with a maximum of 25, 75 and 125 GB. AWS lets
+  you set the size on 4.x cluster brokers (`storageSize`, multiples of 5 GB), but the
+  `aws_mq_broker` resource has no argument for it in any released provider
+  version (an open provider pull request, #49010, proposes `storage_size`). The
+  module therefore does not wire it: brokers get the default disk, and changing
+  it means the console, CLI or API, outside Terraform.
+- **`auto_minor_version_upgrade` must stay `true`.** AWS requires it for RabbitMQ
+  3.13 and above. The module default is `true`; the provider's own default is
+  `false`.
+
+Existing 3.13 brokers stay as they are only if their tfvars pin
+`engine_version = "3.13"` and their current `host_instance_type`. See
+`docs/UPGRADE-GUIDE.md` for the upgrade path.
 
 ## Fixes applied during the migration
 
@@ -63,7 +132,7 @@ of ten minutes into an apply:
 | `var.name` free-form | `product` + `environment` | Naming contract. |
 | `environment` with `default = "<environment>"` | required, validated `dev\|stg\|prd` | The placeholder default applied literally when unset. |
 | SG name from the suffixed `local.name` | `{product}-{env}-rabbitmq-sg` | Stable across a topology change. |
-| Ingress with `ip_protocol = "-1"` | `tcp` on `5671` (AMQPS), plus `443` when `enable_console_ingress` | `-1` is **every protocol on every port**. The other four datastore modules scope by port; this one now does too. AmazonMQ for RabbitMQ listens on exactly those two ports. |
+| Ingress with `ip_protocol = "-1"` | `tcp` on `5671` (AMQPS), plus `443` when `enable_console_ingress` | `-1` is **every protocol on every port**. The other four datastore modules scope by port; this one now does too. AMQPS and the management console listen on exactly those two ports; on RabbitMQ 4.2+ the Prometheus endpoint also listens on 16001-16003, which this module does not open. |
 | `allow_vpc_cidr_ingress` widened unconditionally | fallback only, see **Ingress** below | A caller who passed a restricted allow list still got the whole VPC CIDR, public subnets included, and believed they had restricted the broker. |
 
 Behaviour deliberately preserved: no egress rule is declared (the pre-v2 stack
@@ -196,10 +265,10 @@ Every resolved source gets one rule per port in the `ingress_ports` output —
 | `broker_deployment_mode` | string | `"CLUSTER_MULTI_AZ"` | `SINGLE_INSTANCE` or `CLUSTER_MULTI_AZ`. Validated. AmazonMQ topology. |
 | `append_deployment_suffix` | bool | `true` | Append `-single` / `-cluster` to the broker name. |
 | `engine_type` | string | `"RabbitMQ"` | The preconditions assume RabbitMQ. |
-| `engine_version` | string | `"3.13"` | Broker engine version. |
-| `host_instance_type` | string | `"mq.m5.large"` | RabbitMQ accepts only `mq.m5.*` / `mq.m7g.*`, in both modes. Smallest is `mq.m7g.medium`. Precondition-enforced. |
+| `engine_version` | string | `"4.3"` | RabbitMQ version as major.minor. 4.x requires an `mq.m7g.*` instance type (precondition-enforced). Existing 3.13 brokers must pin `"3.13"`. |
+| `host_instance_type` | string | `"mq.m7g.large"` | RabbitMQ 4.x runs only on `mq.m7g.*`; `mq.m5.*` is accepted only for a broker pinned to 3.13. Both work in both modes. Smallest is `mq.m7g.medium`. Precondition-enforced. |
 | `publicly_accessible` | bool | `false` | Public access to the broker. |
-| `auto_minor_version_upgrade` | bool | `true` | Automatic minor upgrades. |
+| `auto_minor_version_upgrade` | bool | `true` | Automatic patch upgrades in the maintenance window. Must stay `true`: AWS requires it for RabbitMQ 3.13 and later. |
 | `apply_immediately` | bool | `true` | Skip the maintenance window. |
 | `enable_general_logs` | bool | `true` | Export the general log to CloudWatch. |
 | `mq_admin_user` | string (sensitive) | `"rabbitmqadmin"` | Administrator username. |
@@ -217,7 +286,7 @@ Every resolved source gets one rule per port in the `ingress_ports` output —
 | `identifier` | Broker id (`b-xxxxxxxx`). In shared mode, the id of the resolved shared broker. |
 | `amqp_endpoint` | Full `amqps://host:5671` URI, in both modes. |
 | `console_url` | RabbitMQ management console URL, in both modes. Reachability depends on the `enable_console_ingress` rules of whoever owns the broker. |
-| `endpoints` | Every endpoint AWS reports, in both modes. No stable primary in cluster topology. |
+| `endpoints` | Every endpoint AWS reports, in both modes. No stable primary in cluster topology. On RabbitMQ 4.2+ this also includes the Prometheus https endpoint; use `amqp_endpoint` for AMQPS. |
 | `ingress_ports` | Ports the security group actually opens: `[5671]`, or `[5671, 443]` with `enable_console_ingress`. |
 | `broker_name` | Broker name as it exists in AWS, suffix included. In shared mode, the exact string the lookup used. |
 | `broker_deployment_mode` | Topology. Read from the resolved broker in shared mode. |
@@ -286,8 +355,8 @@ than decorative. Removing them makes the constraint merely probable.
 
 `length`, `override_special` and the `min_*` floors are all inputs to
 `random_password`, so editing any of them **regenerates the value**. It flows
-into the broker user (`main.tf:373`), so the next `apply` rotates the admin
-credential.
+into the broker user (the `user` block of `aws_mq_broker.main`), so the next
+`apply` rotates the admin credential.
 
 Plan for it rather than discovering it: the new value lands in
 `{product}-{env}-rabbitmq/password`, and any workload holding the old one keeps
@@ -297,7 +366,7 @@ the pods restart. Roll it in a maintenance window, dev first.
 ## Usage - dedicated
 
 Dev, cheapest viable shape (single instance, `mq.m7g.medium` — the smallest type
-the RabbitMQ engine offers):
+AWS still creates for RabbitMQ):
 
 ```hcl
 module "rabbitmq" {
@@ -321,7 +390,7 @@ module "rabbitmq" {
   environment = var.environment
 
   broker_deployment_mode = "CLUSTER_MULTI_AZ"
-  host_instance_type     = "mq.m5.large"
+  host_instance_type     = "mq.m7g.large"
 }
 ```
 
@@ -357,7 +426,7 @@ and it is reported back through the `broker_deployment_mode` output.
 
 ## Further reading
 
-- `docs/UPGRADE-GUIDE.md` - single-instance to cluster migration. Destructive;
-  read the warnings.
+- `docs/UPGRADE-GUIDE.md` - upgrading an existing 3.13 broker to RabbitMQ 4.x,
+  and single-instance to cluster migration (destructive; read the warnings).
 - `docs/CLUSTER-MODE-SUPPORT-TEST.md` - the real-AWS test report that validated
   the topology logic this module preserves.

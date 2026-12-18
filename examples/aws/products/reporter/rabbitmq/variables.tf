@@ -201,13 +201,13 @@ variable "append_deployment_suffix" {
 }
 
 variable "engine_version" {
-  description = "RabbitMQ engine version accepted by AmazonMQ. AmazonMQ publishes its own supported list and it is NOT the upstream RabbitMQ release list — the bundled subchart image in the Helm chart tracks upstream and is irrelevant here."
+  description = "RabbitMQ engine version as major.minor. 4.x requires an mq.m7g.* host_instance_type. An existing 3.13 broker must pin \"3.13\"; AWS rejects a direct 3.13 -> 4.3 change (see the module docs/UPGRADE-GUIDE.md)."
   type        = string
-  default     = "3.13"
+  default     = "4.3"
 }
 
 variable "host_instance_type" {
-  description = "Broker instance type. The RabbitMQ engine only accepts the mq.m5.* and mq.m7g.* families, and accepts all of them in BOTH deployment modes; mq.t2.* / mq.t3.* are ActiveMQ-only and fail CreateBroker. mq.m7g.medium is the smallest RabbitMQ type there is, which is why it is the default. The module enforces this at plan time."
+  description = "Broker instance type. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to engine_version 3.13 (AWS stops creating 3.13 and mq.m5 RabbitMQ brokers on 2027-02-08 and retires mq.m5 for RabbitMQ on 2027-03-22). Both modes accept every size. mq.t3.micro is not an option for RabbitMQ: AWS no longer creates RabbitMQ brokers on it, and existing ones reached end of support on 2026-10-01; mq.t2.* is not offered for RabbitMQ. mq.m7g.medium is the smallest RabbitMQ type AWS still creates, which is why it is the default. The module enforces this at plan time."
   type        = string
   default     = "mq.m7g.medium"
 }
@@ -219,7 +219,7 @@ variable "mq_admin_user" {
 }
 
 variable "auto_minor_version_upgrade" {
-  description = "Let AmazonMQ apply minor engine upgrades automatically."
+  description = "Let AmazonMQ apply patch upgrades automatically, in the maintenance window. Keep true: AWS requires it for RabbitMQ 3.13 and later (the provider default is false)."
   type        = bool
   default     = true
 }

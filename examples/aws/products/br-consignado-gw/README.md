@@ -43,9 +43,9 @@ RabbitMQ subchart; and no Go-template expression referencing AMQP anywhere.
 
 So the mention is aspirational, not wired. **There is no `rabbitmq/` root here
 because there is nothing to point one at**: provisioning an AmazonMQ broker
-would cost roughly **USD 100/month** — `mq.m7g.medium` is the smallest RabbitMQ
-type AmazonMQ offers, and the cheap `mq.t3.micro` is ActiveMQ-only — for a
-broker whose address the chart has no variable to receive.
+would cost roughly **USD 100/month** — `mq.m7g.medium` is the smallest type
+AWS still creates for RabbitMQ, and the cheap `mq.t3.micro` is closed to new
+RabbitMQ brokers — for a broker whose address the chart has no variable to receive.
 
 If the chart later grows AMQP variables, add `products/br-consignado-gw/rabbitmq/`
 following the shape of `products/midaz/rabbitmq`, and mind the two traps

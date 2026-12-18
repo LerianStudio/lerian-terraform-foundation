@@ -8,11 +8,12 @@
 # dependency is DECLARED, not that it is enabled: plugin-br-bank-transfer vendors
 # the identical tarball and ships the subchart disabled.
 #
-# And there is no cheap AmazonMQ RabbitMQ broker. The engine only accepts the
-# mq.m5.* and mq.m7g.* families, so the floor is a SINGLE_INSTANCE mq.m7g.medium
+# And there is no cheap AmazonMQ RabbitMQ broker. RabbitMQ 4.x runs only on
+# mq.m7g.*, so the floor is a SINGLE_INSTANCE mq.m7g.medium
 # at roughly USD 100/month (us-east-1 on-demand, ESTIMATE) — several times this
-# product's PostgreSQL and Valkey combined. mq.t3.micro is an ActiveMQ-ONLY type:
-# cheap, and refused outright for RabbitMQ in every deployment mode.
+# product's PostgreSQL and Valkey combined. mq.t3.micro is no longer an
+# option: AWS stopped creating RabbitMQ brokers on it, and existing ones reached
+# end of support on 2026-10-01.
 #
 # CONFIRM WITH THE MATCHER TEAM BEFORE APPLYING THIS DIRECTORY. If the broker is
 # needed but the cost is not, set mode = "shared" and consume
@@ -63,19 +64,22 @@ enable_console_ingress = true
 ################################################################################
 # Broker — SINGLE_INSTANCE on mq.m7g.medium
 #
-# mq.m7g.medium is the smallest type the RabbitMQ engine offers, and it supports
-# CLUSTER_MULTI_AZ exactly as well as SINGLE_INSTANCE: for RabbitMQ the deployment
-# mode does not constrain the instance type at all. What dev saves by staying
-# SINGLE_INSTANCE is the node count — one broker instead of three.
+# mq.m7g.medium is the smallest type AWS still creates for RabbitMQ, and it
+# supports CLUSTER_MULTI_AZ as well as SINGLE_INSTANCE: for RabbitMQ the
+# deployment mode does not constrain the instance type at all. What dev saves
+# by staying SINGLE_INSTANCE is the node count — one broker instead of three.
+# (On 4.x a medium cluster node gets only 5 GB of disk and AWS rates the size
+# for evaluation, so treat it as a rehearsal size.)
 #
-# The module rejects any type outside mq.m5.* / mq.m7g.* at plan time, so an
-# ActiveMQ-only type such as mq.t3.micro fails before the apply starts.
+# The module rejects a RabbitMQ 4.x engine_version on any type outside mq.m7g.*
+# at plan time, so mq.m5.* with 4.3 fails before the apply starts. mq.m5.* is
+# accepted only for a broker still pinned to 3.13.
 ################################################################################
 
 broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 host_instance_type       = "mq.m7g.medium"
-engine_version           = "3.13"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
 auto_minor_version_upgrade = true

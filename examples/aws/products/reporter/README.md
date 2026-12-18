@@ -199,9 +199,9 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing.
 | s3 | one bucket, dev volumes | ~0 |
 | **total** | | **~172** |
 
-RabbitMQ is the surprise. AmazonMQ offers the RabbitMQ engine only the `mq.m5.*`
-and `mq.m7g.*` families; the burstable `mq.t3.micro` that would cost about
-USD 20/month is **ActiveMQ-only** and is refused in every deployment mode. It is
+RabbitMQ is the surprise. RabbitMQ 4.x runs only on `mq.m7g.*`, and `mq.t3.micro`
+is closed to new RabbitMQ brokers (AWS ended support for it on 2026-10-01), so
+`mq.m7g.medium` is the floor. It is
 also not optional for this product: the worker is a KEDA ScaledJob driven by
 queue depth, so with no broker it never scales above zero and no report is ever
 generated.

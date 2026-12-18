@@ -3,12 +3,16 @@
 #
 # CLUSTER_MULTI_AZ is three broker nodes instead of one, which is the single
 # largest cost step between dev and stg and is unavoidable if the goal is to
-# rehearse a clustered broker. mq.m5.large is a deliberate sizing choice, NOT a
+# rehearse a clustered broker. mq.m7g.large is a deliberate sizing choice, NOT a
 # floor imposed by the topology: every RabbitMQ instance type — mq.m7g.medium
-# included — supports CLUSTER_MULTI_AZ. What AWS rejects, in every mode, is the
-# ActiveMQ-only mq.t2.* / mq.t3.* families.
+# included — supports CLUSTER_MULTI_AZ. RabbitMQ 4.x runs only on mq.m7g.*;
+# mq.m5.* is accepted only for a broker still pinned to 3.13.
 #
 # Copy to stg.tfvars before use.
+#
+# Disk: an mq.m7g.large cluster node gets a 15 GB disk by
+# default (mq.m5.large had 200 GB). Terraform cannot raise it yet, so size queue
+# backlogs accordingly. See the rabbitmq-amazonmq module README.
 ################################################################################
 
 region      = "us-east-1"
@@ -54,8 +58,8 @@ allowed_cidr_blocks        = []
 broker_deployment_mode   = "CLUSTER_MULTI_AZ"
 append_deployment_suffix = true
 
-host_instance_type = "mq.m5.large"
-engine_version     = "3.13"
+host_instance_type = "mq.m7g.large"
+engine_version     = "4.3"
 mq_admin_user      = "rabbitmqadmin"
 
 port                   = 5671

@@ -1,12 +1,12 @@
 ################################################################################
 # products/shared-resources/rabbitmq — dev
 #
-# THERE IS NO CHEAP AMAZONMQ BROKER. The RabbitMQ engine only accepts the
-# mq.m5.* and mq.m7g.* families; mq.m7g.medium is the smallest of them, at
-# roughly USD 100/month. The burstable mq.t2.* / mq.t3.* types are ActiveMQ-ONLY
-# and AWS rejects them for RabbitMQ in EVERY deployment mode, SINGLE_INSTANCE
-# included — the module asserts this at plan time rather than letting
-# CreateBroker fail. dev's only lever is the node count.
+# THERE IS NO CHEAP AMAZONMQ BROKER. RabbitMQ 4.x runs only on mq.m7g.*, and
+# mq.m7g.medium is the smallest RabbitMQ type AWS still creates, at roughly
+# USD 100/month. mq.t3.micro is closed to new RabbitMQ brokers (AWS ended
+# support for it on 2026-10-01) and mq.t2.* is not offered for RabbitMQ. The
+# module asserts the type at plan time rather than letting CreateBroker fail.
+# dev's only lever is the node count.
 #
 # OPT-IN: applying this directory is what enables the shared RabbitMQ tier.
 # There is no rabbitmq_enabled toggle. At USD 100/month for a dev broker, not
@@ -58,7 +58,7 @@ broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 
 host_instance_type = "mq.m7g.medium"
-engine_version     = "3.13"
+engine_version     = "4.3"
 mq_admin_user      = "rabbitmqadmin"
 
 port                   = 5671

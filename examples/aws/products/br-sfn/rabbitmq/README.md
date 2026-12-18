@@ -187,28 +187,38 @@ creates the default `/` and the URL above uses it.
 
 ## Instance types
 
-The RabbitMQ engine accepts **only** the `mq.m5.*` and `mq.m7g.*` families:
+RabbitMQ 4.x, which is the default `engine_version` in this root (`"4.3"`), runs
+only on the `mq.m7g.*` family, in every size and in both deployment modes:
 
 ```
-mq.m5.large   mq.m5.xlarge   mq.m5.2xlarge   mq.m5.4xlarge
 mq.m7g.medium mq.m7g.large   mq.m7g.xlarge   mq.m7g.2xlarge
 mq.m7g.4xlarge mq.m7g.8xlarge mq.m7g.12xlarge mq.m7g.16xlarge
 ```
 
-`mq.t2.*` and `mq.t3.*` are **ActiveMQ-only**. AmazonMQ rejects them for RabbitMQ
-in *every* deployment mode — `SINGLE_INSTANCE` included — with
-`Broker engine type [RabbitMQ] does not support host instance type [...]`. The
-module catches this with a plan-time precondition. (Earlier revisions of this repo
-defaulted dev to `mq.t3.micro` and only guarded it under `CLUSTER_MULTI_AZ`, so
-the dev apply failed against a real account.)
+`mq.m5.*` is accepted only for a broker still pinned to `3.13`. AWS stops creating
+3.13 and `mq.m5` RabbitMQ brokers on 2027-02-08 and retires `mq.m5` for RabbitMQ on
+2027-03-22. The module catches a 4.x `engine_version` on any other type with a
+plan-time precondition.
 
-Every type in that list supports **both** deployment modes, so the topology never
-narrows the choice. `mq.m7g.medium` is the smallest RabbitMQ type there is, which
-is why dev uses it.
+`mq.t3.micro` is not an option for RabbitMQ: AWS no longer creates RabbitMQ
+brokers on it, and existing ones reached end of support on 2026-10-01. `mq.t2.*`
+is not offered for RabbitMQ. (Earlier revisions of this repo defaulted dev to
+`mq.t3.micro`.)
+
+Every size supports **both** deployment modes, so the topology never narrows the
+choice. `mq.m7g.medium` is the smallest RabbitMQ type AWS still creates, which is
+why dev uses it.
 
 That is why dev is `SINGLE_INSTANCE` and stg/prd are `CLUSTER_MULTI_AZ`: the
 saving in dev is the **node count** — one broker instead of three — not a cheaper
 instance type, because AmazonMQ has no cheap RabbitMQ type to offer.
+
+An environment that already has a broker keeps its own `envs/<env>.tfvars`, which
+must pin `engine_version = "3.13"` and its `host_instance_type` explicitly: AWS
+rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to 4.3, after the
+move to `mq.m7g.*`). For the 4.x behaviour changes and the upgrade steps see the
+module README and `docs/UPGRADE-GUIDE.md` of
+`examples/aws/_modules/rabbitmq-amazonmq`.
 
 ## Users and passwords
 
