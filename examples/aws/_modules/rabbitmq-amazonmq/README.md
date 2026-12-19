@@ -197,8 +197,13 @@ resource_limits = {
   when `apply_immediately = true` (the dev default, an unannounced outage), or
   at the maintenance window reboot when `false`. It **replaces** any
   configuration attached outside Terraform, so keys set there (for example a
-  `connection_max` raised in the console) are lost. Copy them into
-  `resource_limits` before applying, and run the apply in a window.
+  `connection_max` raised in the console) are lost. Read that configuration
+  first (`aws mq describe-configuration-revision`, `Data` is base64). If it holds
+  only the limit keys above, copy them into `resource_limits` and run the apply
+  in a window. If it holds anything else, such as `consumer_timeout`,
+  `heartbeat` or OAuth 2.0, LDAP or mTLS settings, keep `resource_limits = {}` on
+  that broker and set `max_message_size` in its own configuration: the module
+  cannot render those keys and attaching its configuration would drop them.
 - **When to use `{}`.** A 3.13 broker never gets a configuration (the module
   skips it below 4.x), so while the broker is on 3.13 the default is harmless and
   nothing needs changing. Use `resource_limits = {}` only in three cases. None is

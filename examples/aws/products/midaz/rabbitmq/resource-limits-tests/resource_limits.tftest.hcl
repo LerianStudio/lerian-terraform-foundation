@@ -136,8 +136,8 @@ run "v4_3_default_limits_create_configuration" {
   }
 
   assert {
-    condition     = length(aws_mq_broker.main[0].configuration) == 1 && aws_mq_broker.main[0].configuration[0].id == aws_mq_configuration.main[0].id
-    error_message = "The broker must reference the configuration."
+    condition     = length(aws_mq_broker.main[0].configuration) == 1 && aws_mq_broker.main[0].configuration[0].id == aws_mq_configuration.main[0].id && aws_mq_broker.main[0].configuration[0].revision == aws_mq_configuration.main[0].latest_revision
+    error_message = "The broker must reference the configuration at its latest revision."
   }
 
   assert {
@@ -322,7 +322,12 @@ run "root_default_plans" {
 
 # The two runs below set the ROOT variable and read the module's output, so they
 # fail if main.tf stops passing resource_limits to the module: the module default
-# equals the root default, which is why an unset variable proves nothing.
+# equals the root default, which is why an unset variable proves nothing. The
+# module exposes only configuration_id, so a root run can tell whether a
+# configuration exists, not what it holds: {} proves the variable is forwarded,
+# and the non-default run proves a custom map still yields one. The rendered
+# content is asserted on the module itself (v4_3_default_limits_create_configuration
+# and several_limits_render_sorted).
 run "root_passes_empty_limits_to_module" {
   command = apply
 

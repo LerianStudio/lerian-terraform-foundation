@@ -36,10 +36,18 @@ apply after adopting this module creates the module configuration and attaches
 it, which **replaces any configuration attached outside Terraform** (keys set
 there, such as a `connection_max` raised in the console, are lost) and reboots
 the broker: immediately with `apply_immediately = true` (the dev default, an
-unannounced outage), or at the maintenance window with `false`. Copy any limits
-you set outside Terraform into `resource_limits` before applying, and run the
-apply in a window, or set `resource_limits = {}` for that first apply and
+unannounced outage), or at the maintenance window with `false`. Before applying,
+read the whole configuration the broker uses now: `aws mq describe-broker`
+gives its id and revision under `Configurations.Current`, and
+`aws mq describe-configuration-revision` returns its content base64-encoded in
+`Data`. The module renders only the eight `resource_limits` keys. If the current
+configuration holds only those limits, copy them into `resource_limits`, and run
+the apply in a window, or set `resource_limits = {}` for that first apply and
 attach the configuration in a separate one (see "When `{}` is used" under step 5).
+If it holds anything else, such as `consumer_timeout`, `heartbeat` or OAuth 2.0,
+LDAP or mTLS settings, keep `resource_limits = {}` on that broker for good:
+attaching the module configuration would drop those keys at the next reboot.
+Set `max_message_size` in the configuration it already has instead.
 
 **Do not just change `engine_version`.** The order is below, and each step is
 its own `terraform apply`, so you can confirm the broker is healthy in between.
@@ -79,12 +87,12 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    it in `CRITICAL_ACTION_REQUIRED` with `RABBITMQ_BROKER_NOT_UPGRADEABLE_TO_V4`
    and applies nothing. Check through the management API (the console URL is
    `terraform output console_url`; the user is `terraform output
-   admin_username`, and the password is in the secret
-   `{product}-{env}-rabbitmq/password`, written to a file as in Step 2 of the
-   cluster procedure below):
+   admin_username`). curl prompts for the password, which is in the secret
+   `{product}-{env}-rabbitmq/password`, so it never reaches the command line
+   where other local users could read it in the process list:
 
    ```bash
-   curl -s -u "$(terraform output -raw admin_username):$(cat /tmp/mq_password.txt)" \
+   curl -s -u "$(terraform output -raw admin_username)" \
      "$(terraform output -raw console_url)/api/feature-flags" \
      | jq '.[] | select(.name == "khepri_db") | {name, state}'
    ```
@@ -123,6 +131,17 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    (its own outage) free of a configuration change. AmazonMQ supports in-place
    upgrades from 3.13 to 4.2 only.
 
+   **Run steps 3 and 4 in one planned window, with publishers stopped.** From
+   the moment the broker runs 4.2 until the step 4 configuration is current, it
+   enforces the 4.x default limits, 524288-byte messages among them. A larger
+   publish gets `406 PRECONDITION_FAILED`, and a publisher that does not use
+   confirms loses it without noticing. In stg and prd set
+   `apply_immediately = true` for both applies; with `false` the upgrade runs
+   unattended at the maintenance window and the broker can sit on the defaults
+   for hours before anyone runs step 4. Stop the publishers before the step 3
+   apply and resume them only when the `describe-broker` check below shows the
+   step 4 configuration as `currentConfig` with no `pendingConfig`.
+
    If the eligibility check finds classic queues or Khepri, AWS puts the broker
    in `CRITICAL_ACTION_REQUIRED` with `RABBITMQ_BROKER_NOT_UPGRADEABLE_TO_V4`,
    applies nothing and leaves the broker available for publishing and consuming.
@@ -147,12 +166,13 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    other limits your workload needs) and apply. This creates the configuration
    and attaches it; AWS applies it on a reboot, which the provider performs when
    `apply_immediately = true`. After the upgrade the broker is on the 4.x default
-   limits (512 KiB messages among them) until this step lands. With
+   limits (512 KiB messages among them) until this step lands, which is why the
+   publishers stay stopped from step 3 until then. With
    `apply_immediately = false` (stg and prd examples) the new configuration
    waits for the maintenance window reboot, so in stg and prd set
    `apply_immediately = true` (or reboot the broker manually) for this apply, in
-   a planned window; the check below must show the configuration current before
-   you start step 5.
+   the same window as step 3; the check below must show the configuration
+   current before you resume the publishers or start step 5.
 5. **4.2 to 4.3, in two applies.** 4.3 can only be reached from 4.2.
    - **5a.** Set `engine_version = "4.3"` **and `resource_limits = {}`** and
      apply. The module drops the 4.2 configuration from state (it is kept in AWS,
@@ -163,6 +183,12 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
      `<broker>-4.3` configuration (its engine version cannot change in place, so
      a 4.3 configuration is always a new object) and attaches it; AWS applies it
      on a reboot, as in step 4.
+
+   Run 5a and 5b in one planned window too, with `apply_immediately = true` and
+   the publishers stopped until the check shows the `<broker>-4.3`
+   configuration current. This repo has not verified whether the 4.2
+   configuration stays in effect once the engine is on 4.3; if it does not, the
+   broker is on the 512 KiB default between the two applies, as after step 3.
 
    **This sequence is untested against AWS, and so is the single-apply
    alternative.** Leaving the map set and changing only `engine_version`
@@ -246,7 +272,9 @@ either upgrade before you do, update `host_instance_type` / `engine_version` in
 that env's tfvars to what the broker now reports before the next apply.
 Otherwise Terraform plans a revert that AWS rejects. On a 4.x broker the next
 apply also creates the `resource_limits` configuration and attaches it, and so
-reboots the broker when `apply_immediately = true`. Run it in a window, or set
+reboots the broker when `apply_immediately = true`. Until that configuration is
+current the broker runs on the 4.x default limits, 512 KiB messages among them,
+so do not leave it for later. Run it in a window, or set
 `resource_limits = {}` for that apply and attach the configuration in a separate
 one (see "When `{}` is used" under step 5).
 

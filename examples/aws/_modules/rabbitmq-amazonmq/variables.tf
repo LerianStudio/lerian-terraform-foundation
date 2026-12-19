@@ -214,11 +214,13 @@ variable "resource_limits" {
     by RebootBroker, a brief outage); with false the revision waits for the next
     maintenance window reboot. On a broker already on 4.x, the first apply
     attaches the module configuration and so reboots it; it REPLACES any
-    configuration attached outside Terraform, so copy the limits set there into
-    this map first. Changing engine_version also replaces the configuration (its
-    engine_version is immutable): the new one is created and the broker is
-    switched to it, and the old one is kept in AWS (skip_destroy, so terraform
-    destroy leaves the configurations behind too), because with
+    configuration attached outside Terraform, so read that configuration first:
+    copy its limits into this map, and if it also holds keys this map cannot
+    carry (consumer_timeout, heartbeat, OAuth 2.0, LDAP or mTLS settings), keep
+    {} on that broker instead. Changing engine_version also replaces the
+    configuration (its engine_version is immutable): the new one is created and
+    the broker is switched to it, and the old one is kept in AWS (skip_destroy,
+    so terraform destroy leaves the configurations behind too), because with
     apply_immediately = false the broker still uses it until the maintenance
     window and AWS refuses to delete a configuration in use.
 

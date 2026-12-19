@@ -198,7 +198,10 @@ broker reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3
 to 5). On a broker already on 4.x, the first
 apply attaches the module configuration and reboots the broker when
 `apply_immediately = true`, replacing any configuration attached outside
-Terraform: copy those limits into `resource_limits` first. On a 4.2 to 4.3 bump
+Terraform: copy its limits into `resource_limits` first, or keep `{}` if it
+also holds keys the module cannot carry (`consumer_timeout`, OAuth 2.0, LDAP or
+mTLS settings), which attaching the module configuration would drop. On a 4.2
+to 4.3 bump
 the old configuration stays in AWS (`skip_destroy`); delete it by hand when no
 broker uses it.
 
