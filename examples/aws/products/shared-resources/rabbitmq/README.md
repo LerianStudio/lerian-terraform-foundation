@@ -12,12 +12,67 @@ environment, owned by `product = "shared"`, consumed by any number of products.
 | State key | `aws/products/shared-resources/rabbitmq/terraform.tfstate` |
 | dev cost | `mq.m7g.medium`, SINGLE_INSTANCE — **~USD 100/month** |
 
-**Optional, and there is no cheap broker.** The RabbitMQ engine only accepts the
-`mq.m5.*` and `mq.m7g.*` families; `mq.m7g.medium` is the smallest of them. The
-burstable `mq.t2.*` / `mq.t3.*` types are **ActiveMQ-only** and AWS rejects them
-for RabbitMQ in *every* deployment mode, `SINGLE_INSTANCE` included — the module
-asserts the family at plan time rather than letting `CreateBroker` fail. dev's
-only lever is the node count.
+**Optional, and there is no cheap broker.** RabbitMQ 4.x runs only on `mq.m7g.*`;
+`mq.m5.*` is accepted only for a broker still pinned to 3.13. `mq.m7g.medium` is
+the smallest RabbitMQ type AWS still creates: `mq.t3.micro` is closed to new
+RabbitMQ brokers (existing ones reached end of support on 2026-10-01) and
+`mq.t2.*` is not offered for RabbitMQ. The module asserts the type at plan time
+rather than letting `CreateBroker` fail. dev's only lever is the node count.
+
+New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
+(quorum is the default queue type, non-durable non-exclusive queues and global
+QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
+[`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
+`docs/UPGRADE-GUIDE.md`. An environment whose broker still runs 3.13 keeps its
+own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
+`host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`). A broker already on
+4.x must pin its current version (for example `"4.2"`) until you choose to move
+it, and must never be pinned back to 3.13: AWS rejects downgrades.
+
+**Resource limits.** RabbitMQ 4.x caps a message at 512 KiB by default (3.13
+accepted 128 MiB, 134217728 bytes) and sets its other limits through a broker
+configuration. The `resource_limits` variable, passed to the module, renders
+that configuration; the default raises `max_message_size` to 134217728 (128 MiB,
+the AWS maximum), which keeps the 3.13 behaviour. The map you set replaces the
+default instead of merging with it: a map with only `connection_max` loses the
+128 MiB message size, so keep `max_message_size = 134217728` in the map next to
+`connection_max`, `vhost_max` or any other key the module documents. Consumer
+roots in `mode = "shared"` ignore their own `resource_limits`; this root is
+where the shared broker's limits are set. A change is applied by a broker
+reboot, which the provider performs when `apply_immediately = true`; with
+`apply_immediately = false` (the stg and prd examples) it waits for the
+maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
+never gets a configuration, so the default is harmless while the broker is on
+3.13 and nothing needs changing. Use `resource_limits = {}` in three temporary
+cases. None is a documented AWS rule and none has been run against AWS, so treat
+them as precautions: the apply that moves `engine_version` from 3.13 to 4.2, the
+apply that moves it from 4.2 to 4.3, and a first apply on a broker already on
+4.x that you want to run apart from attaching the configuration. On a
+module-managed broker, restore the map in the next apply, once the broker
+reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3 to 5).
+A fourth case is permanent: an externally configured broker (3.13 or 4.x, its
+current configuration attached outside Terraform and holding keys the module
+cannot render, such as `consumer_timeout` at another value, `heartbeat`, OAuth
+2.0, LDAP or mTLS settings) keeps `{}` for good, and the restore rule does not
+apply to it. A configuration holding only AWS's generated defaults
+(`secure.management.http.headers.enabled = true`, `consumer_timeout = 1800000`)
+is not external. Read the broker's current configuration content
+(`describe-broker` `Configurations.Current`, then
+`describe-configuration-revision`) before the first apply and before step 1 of
+the in-place upgrade. Set `max_message_size` in the broker's own configuration
+once it runs 4.x (limit keys exist on 4.x only; guide section "Externally
+configured brokers: the path outside Terraform"). On a broker already on 4.x
+that is not externally configured (its configuration holds only limit keys and
+AWS's generated defaults), the first
+apply attaches the module configuration and reboots the broker when
+`apply_immediately` is true, replacing that configuration: copy its limits into
+`resource_limits` first. On a 4.2 to 4.3 bump the old configuration stays in AWS
+(`skip_destroy`); delete it by hand when no broker uses it.
+
+A shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) reaches the 4.x
+default limits soonest: 100 connections and 10 vhosts. See the default limits in
+the module README, and "How a product consumes it" below.
 
 Applying this directory is what enables the tier; there is no `rabbitmq_enabled`
 toggle. Read [`../README.md`](../README.md) for the trade-offs.
@@ -87,7 +142,17 @@ this stack's job.
 
 The module creates **one** broker user. Per-product users and vhosts are created
 on the broker itself, outside Terraform — and on a shared broker, a vhost per
-product is the sane isolation boundary.
+product is the sane isolation boundary. That boundary has a ceiling on 4.x: the
+shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) defaults to 10 vhosts
+(the default `/` included) and 100 connections, so a vhost per product caps how
+many products one shared dev broker can hold. On `mq.m7g.medium`, `resource_limits.vhost_max` cannot go above 10 (AWS sets
+the maximum for vhosts at 10 on that size, and 300 connections at most). Move the
+broker to a larger size to go beyond it: `mq.m7g.large` `SINGLE_INSTANCE`
+defaults to 50 vhosts and 1,500 connections, and `resource_limits` can raise
+vhosts further, up to 1,500 on that size: set
+`resource_limits = { vhost_max = N, max_message_size = 134217728 }` on this root;
+the module renders it into an `aws_mq_configuration` and AWS applies it on a
+broker reboot.
 
 ---
 

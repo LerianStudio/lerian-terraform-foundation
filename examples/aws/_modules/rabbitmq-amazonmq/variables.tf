@@ -152,15 +152,15 @@ variable "engine_type" {
 }
 
 variable "engine_version" {
-  description = "Version of the broker engine."
+  description = "RabbitMQ engine version as major.minor (for example \"4.3\"; AmazonMQ manages the patch level). RabbitMQ 4.x runs only on mq.m7g.* instance types, and a plan-time precondition enforces that. 3.13 is the last 3.x release; AWS ends support for it on 2027-06-15. An existing 3.13 broker must pin \"3.13\" explicitly and follow docs/UPGRADE-GUIDE.md: AWS rejects a direct 3.13 -> 4.3 change (the path is 3.13 -> 4.2 -> 4.3)."
   type        = string
-  default     = "3.13"
+  default     = "4.3"
 }
 
 variable "host_instance_type" {
-  description = "Broker instance type. The RabbitMQ engine only accepts the mq.m5.* and mq.m7g.* families, in BOTH deployment modes; mq.t2.* / mq.t3.* are ActiveMQ-only and fail CreateBroker. mq.m7g.medium is the smallest RabbitMQ type. A plan-time precondition enforces this."
+  description = "Broker instance type. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to 3.13. Both families work in SINGLE_INSTANCE and CLUSTER_MULTI_AZ. mq.t3.micro is no longer offered for RabbitMQ, and mq.m7g.medium is the smallest type AWS still creates. Plan-time preconditions enforce the family and the 4.x rule."
   type        = string
-  default     = "mq.m5.large"
+  default     = "mq.m7g.large"
 }
 
 variable "publicly_accessible" {
@@ -170,7 +170,7 @@ variable "publicly_accessible" {
 }
 
 variable "auto_minor_version_upgrade" {
-  description = "Enable automatic upgrades to new minor versions of the broker engine."
+  description = "Automatic patch upgrades, applied by AmazonMQ in the maintenance window. Must stay true: AWS requires it for RabbitMQ 3.13 and later (the provider default is false)."
   type        = bool
   default     = true
 }
@@ -179,6 +179,103 @@ variable "apply_immediately" {
   description = "Apply broker modifications immediately instead of waiting for the maintenance window."
   type        = bool
   default     = true
+}
+
+variable "resource_limits" {
+  description = <<-EOT
+    RabbitMQ resource limits, as { cuttlefish key = number }. From RabbitMQ 4 AWS
+    sets them only through a broker configuration, so the module renders this map
+    into an aws_mq_configuration ("key = value", one line per key, sorted) and
+    attaches it to the broker. It is applied ONLY when the engine major is >= 4:
+    a 3.x broker gets no configuration and keeps the 3.13 limits.
+
+    Allowed keys: connection_max, channel_max_per_node, cluster_queue_limit,
+    vhost_max, runtime_parameters.limits.shovel, cluster_exchange_limit,
+    consumer_max_per_channel, max_message_size. Values must be non-negative
+    integers.
+
+    The default raises max_message_size to 134217728 bytes (128 MiB, the AWS
+    maximum on every mq.m7g size). RabbitMQ 4.x defaults to 524288 (512 KiB) and
+    answers larger messages with "406 PRECONDITION_FAILED"; 3.13 accepted 128 MiB
+    (AWS lists it as 128 MB), so this keeps the 3.13 behaviour. Setting this
+    variable REPLACES the whole default map, it does not merge: keep
+    max_message_size = 134217728 in it when you add other keys. An empty map
+    creates no configuration and leaves every limit at the AWS default. Going
+    from a non-empty map back to {} drops the configuration from Terraform state
+    but does not detach it from a broker that already uses it: set the keys to
+    the values you want instead.
+
+    Ignored in mode = "shared" (the module creates nothing there): the shared
+    broker's limits come from products/shared-resources/rabbitmq resource_limits.
+
+    Changing the map creates a new configuration revision. AWS applies it only on
+    a broker reboot. With apply_immediately = true (the default) the hashicorp/aws
+    provider reboots the broker as part of the same apply (UpdateBroker followed
+    by RebootBroker, a brief outage); with false the revision waits for the next
+    maintenance window reboot. On a broker already on 4.x that is not
+    externally configured (see below), the first apply attaches the module
+    configuration and so reboots it; it REPLACES the configuration the broker
+    has, so read that configuration first and copy its limits into this map.
+    Changing engine_version also replaces the configuration (its engine_version
+    is immutable): the new one is created and the broker is switched to it, and
+    the old one is kept in AWS (skip_destroy, so terraform destroy leaves the
+    configurations behind too), because with apply_immediately = false the
+    broker still uses it until the maintenance window and AWS refuses to delete
+    a configuration in use.
+
+    A 3.13 broker never gets a configuration, so the default is harmless while
+    the broker is on 3.13. Use {} in three temporary cases (precautions: none is
+    a documented AWS rule, none has been run against AWS): the apply that moves
+    engine_version from 3.13 to 4.2, the apply that moves it from 4.2 to 4.3, and
+    a first apply on a broker already on 4.x that you want to run apart from
+    attaching the configuration. Without {}, the engine change and the
+    configuration change would go in the same UpdateBroker call. On a
+    module-managed broker, restore the map in the next apply, once the broker
+    reports the new version (see docs/UPGRADE-GUIDE.md, steps 3 to 5).
+
+    A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+    its current configuration attached outside Terraform and holding keys this
+    map cannot render, such as consumer_timeout at another value, heartbeat,
+    OAuth 2.0, LDAP or mTLS settings). Keep {} on it for good, never restore the
+    map, and set max_message_size in the broker's own configuration with the
+    AWS CLI. A configuration holding only AWS's generated defaults
+    (secure.management.http.headers.enabled = true, consumer_timeout = 1800000)
+    is not external. Read the broker's current configuration content
+    (describe-broker Configurations.Current, then describe-configuration-revision)
+    before the first apply and before step 1 of the in-place upgrade. See
+    docs/UPGRADE-GUIDE.md, "Externally configured brokers: the path outside
+    Terraform".
+  EOT
+  type        = map(number)
+  default     = { max_message_size = 134217728 }
+
+  validation {
+    condition = alltrue([
+      for k in keys(var.resource_limits) : contains([
+        "connection_max",
+        "channel_max_per_node",
+        "cluster_queue_limit",
+        "vhost_max",
+        "runtime_parameters.limits.shovel",
+        "cluster_exchange_limit",
+        "consumer_max_per_channel",
+        "max_message_size",
+      ], k)
+    ])
+    error_message = "resource_limits accepts only these keys: connection_max, channel_max_per_node, cluster_queue_limit, vhost_max, runtime_parameters.limits.shovel, cluster_exchange_limit, consumer_max_per_channel, max_message_size."
+  }
+
+  validation {
+    # lookup, not an index: Terraform before 1.12 evaluates both sides of ||, so
+    # an index on a map without the key failed the plan.
+    condition     = lookup(var.resource_limits, "max_message_size", 1) >= 1 && lookup(var.resource_limits, "max_message_size", 1) <= 134217728
+    error_message = "resource_limits.max_message_size must be between 1 and 134217728 bytes (128 MiB, the AmazonMQ maximum on every mq.m7g size)."
+  }
+
+  validation {
+    condition     = alltrue([for v in values(var.resource_limits) : v >= 0 && floor(v) == v])
+    error_message = "resource_limits values must be non-negative integers."
+  }
 }
 
 variable "enable_general_logs" {

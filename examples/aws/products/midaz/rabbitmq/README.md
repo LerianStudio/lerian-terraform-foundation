@@ -140,28 +140,80 @@ Neither is a URI.
 
 ## Instance types
 
-The RabbitMQ engine accepts **only** the `mq.m5.*` and `mq.m7g.*` families:
+RabbitMQ 4.x, which is the default `engine_version` in this root (`"4.3"`), runs
+only on the `mq.m7g.*` family, in every size and in both deployment modes:
 
 ```
-mq.m5.large   mq.m5.xlarge   mq.m5.2xlarge   mq.m5.4xlarge
 mq.m7g.medium mq.m7g.large   mq.m7g.xlarge   mq.m7g.2xlarge
 mq.m7g.4xlarge mq.m7g.8xlarge mq.m7g.12xlarge mq.m7g.16xlarge
 ```
 
-`mq.t2.*` and `mq.t3.*` are **ActiveMQ-only**. AmazonMQ rejects them for RabbitMQ
-in *every* deployment mode — `SINGLE_INSTANCE` included — with
-`Broker engine type [RabbitMQ] does not support host instance type [...]`. The
-module catches this with a plan-time precondition. (Earlier revisions of this repo
-defaulted dev to `mq.t3.micro` and only guarded it under `CLUSTER_MULTI_AZ`, so
-the dev apply failed against a real account.)
+`mq.m5.*` is accepted only for a broker still pinned to `3.13`. AWS stops creating
+3.13 and `mq.m5` RabbitMQ brokers on 2027-02-08 and retires `mq.m5` for RabbitMQ on
+2027-03-22. The module catches a 4.x `engine_version` on any other type with a
+plan-time precondition.
 
-Every type in that list supports **both** deployment modes, so the topology never
-narrows the choice. `mq.m7g.medium` is the smallest RabbitMQ type there is, which
-is why dev uses it.
+`mq.t3.micro` is not an option for RabbitMQ: AWS no longer creates RabbitMQ
+brokers on it, and existing ones reached end of support on 2026-10-01. `mq.t2.*`
+is not offered for RabbitMQ. (Earlier revisions of this repo defaulted dev to
+`mq.t3.micro`.)
+
+Every size supports **both** deployment modes, so the topology never narrows the
+choice. `mq.m7g.medium` is the smallest RabbitMQ type AWS still creates, which is
+why dev uses it.
 
 That is why dev is `SINGLE_INSTANCE` and stg/prd are `CLUSTER_MULTI_AZ`: the
 saving in dev is the **node count** — one broker instead of three — not a cheaper
 instance type, because AmazonMQ has no cheap RabbitMQ type to offer.
+
+An environment whose broker still runs 3.13 keeps its own `envs/<env>.tfvars`,
+which must pin `engine_version = "3.13"` and its `host_instance_type`
+explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to
+4.3, after the move to `mq.m7g.*`). A broker already on 4.x must pin its current
+version (for example `"4.2"`) until you choose to move it, and must never be
+pinned back to 3.13: AWS rejects downgrades. For the 4.x behaviour changes and
+the upgrade steps see the module README and `docs/UPGRADE-GUIDE.md` of
+`examples/aws/_modules/rabbitmq-amazonmq`.
+
+**Resource limits.** RabbitMQ 4.x caps a message at 512 KiB by default (3.13
+accepted 128 MiB, 134217728 bytes) and sets its other limits through a broker
+configuration. The `resource_limits` variable, passed to the module, renders
+that configuration; the default raises `max_message_size` to 134217728 (128 MiB,
+the AWS maximum), which keeps the 3.13 behaviour. The map you set replaces the
+default instead of merging with it: a map with only `connection_max` loses the
+128 MiB message size, so keep `max_message_size = 134217728` in the map next to
+`connection_max`, `vhost_max` or any other key the module documents. Ignored in
+`mode = "shared"`: the shared broker's limits are set by
+`products/shared-resources/rabbitmq` `resource_limits`. A change is applied by a
+broker reboot, which the provider performs when `apply_immediately = true`; with
+`apply_immediately = false` (the stg and prd examples) it waits for the
+maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
+never gets a configuration, so the default is harmless while the broker is on
+3.13 and nothing needs changing. Use `resource_limits = {}` in three temporary
+cases. None is a documented AWS rule and none has been run against AWS, so treat
+them as precautions: the apply that moves `engine_version` from 3.13 to 4.2, the
+apply that moves it from 4.2 to 4.3, and a first apply on a broker already on
+4.x that you want to run apart from attaching the configuration. On a
+module-managed broker, restore the map in the next apply, once the broker
+reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3 to 5).
+A fourth case is permanent: an externally configured broker (3.13 or 4.x, its
+current configuration attached outside Terraform and holding keys the module
+cannot render, such as `consumer_timeout` at another value, `heartbeat`, OAuth
+2.0, LDAP or mTLS settings) keeps `{}` for good, and the restore rule does not
+apply to it. A configuration holding only AWS's generated defaults
+(`secure.management.http.headers.enabled = true`, `consumer_timeout = 1800000`)
+is not external. Read the broker's current configuration content
+(`describe-broker` `Configurations.Current`, then
+`describe-configuration-revision`) before the first apply and before step 1 of
+the in-place upgrade. Set `max_message_size` in the broker's own configuration
+once it runs 4.x (limit keys exist on 4.x only; guide section "Externally
+configured brokers: the path outside Terraform"). On a broker already on 4.x
+that is not externally configured (its configuration holds only limit keys and
+AWS's generated defaults), the first
+apply attaches the module configuration and reboots the broker when
+`apply_immediately` is true, replacing that configuration: copy its limits into
+`resource_limits` first. On a 4.2 to 4.3 bump the old configuration stays in AWS
+(`skip_destroy`); delete it by hand when no broker uses it.
 
 ## Users and passwords
 

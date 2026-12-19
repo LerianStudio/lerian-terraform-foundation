@@ -145,12 +145,67 @@ Getting it wrong is loud: the plan fails naming the broker it searched for.
 
 ## Instance types
 
-Only `mq.m5.*` and `mq.m7g.*`. `mq.t2.*` and `mq.t3.*` are ActiveMQ-only and
-AmazonMQ rejects them for RabbitMQ in *every* deployment mode; the module catches
-it with a plan-time precondition. `mq.m7g.medium` is the smallest there is.
+RabbitMQ 4.x runs only on `mq.m7g.*`; `mq.m5.*` is accepted only for a broker
+still pinned to 3.13 (AWS stops creating 3.13 and `mq.m5` RabbitMQ brokers on
+2027-02-08 and retires `mq.m5` for RabbitMQ on 2027-03-22). `mq.t3.micro` is not
+an option: AWS no longer creates RabbitMQ brokers on it. `mq.t2.*` is not offered
+for RabbitMQ. The module catches an invalid type, and `mq.m5.*` with a 4.x
+engine, with a plan-time precondition. `mq.m7g.medium` is the smallest AWS still
+creates.
 
 Dev's only saving is the node count (`SINGLE_INSTANCE`, one broker instead of
 three), not a cheaper type.
+
+New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
+(quorum is the default queue type, non-durable non-exclusive queues and global
+QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
+[`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
+`docs/UPGRADE-GUIDE.md`. An environment whose broker still runs 3.13 keeps its
+own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
+`host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`). A broker already on
+4.x must pin its current version (for example `"4.2"`) until you choose to move
+it, and must never be pinned back to 3.13: AWS rejects downgrades.
+
+**Resource limits.** RabbitMQ 4.x caps a message at 512 KiB by default (3.13
+accepted 128 MiB, 134217728 bytes) and sets its other limits through a broker
+configuration. The `resource_limits` variable, passed to the module, renders
+that configuration; the default raises `max_message_size` to 134217728 (128 MiB,
+the AWS maximum), which keeps the 3.13 behaviour. The map you set replaces the
+default instead of merging with it: a map with only `connection_max` loses the
+128 MiB message size, so keep `max_message_size = 134217728` in the map next to
+`connection_max`, `vhost_max` or any other key the module documents. Ignored in
+`mode = "shared"`: the shared broker's limits are set by
+`products/shared-resources/rabbitmq` `resource_limits`. A change is applied by a
+broker reboot, which the provider performs when `apply_immediately = true`; with
+`apply_immediately = false` (the stg and prd examples) it waits for the
+maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
+never gets a configuration, so the default is harmless while the broker is on
+3.13 and nothing needs changing. Use `resource_limits = {}` in three temporary
+cases. None is a documented AWS rule and none has been run against AWS, so treat
+them as precautions: the apply that moves `engine_version` from 3.13 to 4.2, the
+apply that moves it from 4.2 to 4.3, and a first apply on a broker already on
+4.x that you want to run apart from attaching the configuration. On a
+module-managed broker, restore the map in the next apply, once the broker
+reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3 to 5).
+A fourth case is permanent: an externally configured broker (3.13 or 4.x, its
+current configuration attached outside Terraform and holding keys the module
+cannot render, such as `consumer_timeout` at another value, `heartbeat`, OAuth
+2.0, LDAP or mTLS settings) keeps `{}` for good, and the restore rule does not
+apply to it. A configuration holding only AWS's generated defaults
+(`secure.management.http.headers.enabled = true`, `consumer_timeout = 1800000`)
+is not external. Read the broker's current configuration content
+(`describe-broker` `Configurations.Current`, then
+`describe-configuration-revision`) before the first apply and before step 1 of
+the in-place upgrade. Set `max_message_size` in the broker's own configuration
+once it runs 4.x (limit keys exist on 4.x only; guide section "Externally
+configured brokers: the path outside Terraform"). On a broker already on 4.x
+that is not externally configured (its configuration holds only limit keys and
+AWS's generated defaults), the first
+apply attaches the module configuration and reboots the broker when
+`apply_immediately` is true, replacing that configuration: copy its limits into
+`resource_limits` first. On a 4.2 to 4.3 bump the old configuration stays in AWS
+(`skip_destroy`); delete it by hand when no broker uses it.
 
 ## Outputs
 

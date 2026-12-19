@@ -97,7 +97,7 @@ output "console_url" {
 }
 
 output "endpoints" {
-  description = "Every endpoint AmazonMQ reports for the broker, in both modes. For a RabbitMQ cluster there is no stable primary, so ordering is not guaranteed."
+  description = "Every endpoint AmazonMQ reports for the broker, in both modes. For a RabbitMQ cluster there is no stable primary, so ordering is not guaranteed. On RabbitMQ 4.2+ this also includes the Prometheus https endpoint; use amqp_endpoint for AMQPS."
   value       = module.rabbitmq.endpoints
 }
 

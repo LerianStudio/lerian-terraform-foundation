@@ -118,6 +118,15 @@ jobs:
     - name: Test rendered plans (mocked providers)
       run: python3 scripts/test-cost-tags.py
 
+    # RabbitMQ resource_limits suite (mocked providers, needs Terraform >=1.7).
+    # It lives outside the default tests/ dir so the root keeps its Terraform
+    # 1.5 floor; normal root init and validate do not parse mock_provider.
+    # Explicit selection is needed during init too, to install the test modules.
+    - name: Test RabbitMQ resource limits (mocked providers)
+      run: |
+        terraform -chdir=examples/aws/products/midaz/rabbitmq init -backend=false -input=false -test-directory=resource-limits-tests
+        terraform -chdir=examples/aws/products/midaz/rabbitmq test -test-directory=resource-limits-tests
+
     - name: Inspect EKS capacity and dependency plans
       run: |
         python3 scripts/test-eks-capacity.py

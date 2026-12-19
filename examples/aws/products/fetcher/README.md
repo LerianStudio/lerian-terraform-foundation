@@ -207,8 +207,8 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing.
 | **total** | | **~172** |
 
 Identical to reporter, and for the same reasons: `mq.m7g.medium` is the smallest
-broker the RabbitMQ engine accepts (the cheap `mq.t3.micro` is ActiveMQ-only),
-and `db.t3.medium` is the smallest DocumentDB class there is. The worker is a
+broker AWS still creates for RabbitMQ (RabbitMQ 4.x runs only on `mq.m7g.*`, and
+`mq.t3.micro` is closed to new RabbitMQ brokers), and `db.t3.medium` is the smallest DocumentDB class there is. The worker is a
 KEDA ScaledJob driven by queue depth, so the broker is not optional even in dev.
 If a dev environment cannot carry both, set `mode = "shared"`.
 

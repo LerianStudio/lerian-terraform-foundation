@@ -57,6 +57,11 @@ output "secret_name" {
   )
 }
 
+output "configuration_id" {
+  description = "ID of the aws_mq_configuration carrying the RabbitMQ 4.x resource limits. Null when none is created: shared mode, a 3.x engine, or an empty resource_limits."
+  value       = one(aws_mq_configuration.main[*].id)
+}
+
 output "identifier" {
   description = "AmazonMQ broker id (b-xxxxxxxx). In shared mode this is the id of the resolved shared broker, not null."
   value = (
@@ -81,7 +86,7 @@ output "console_url" {
 }
 
 output "endpoints" {
-  description = "Every endpoint AmazonMQ reports for the broker, in both modes. For a RabbitMQ cluster there is no stable primary, so ordering is not guaranteed."
+  description = "Every endpoint AmazonMQ reports for the broker, in both modes. For a RabbitMQ cluster there is no stable primary, so ordering is not guaranteed. On RabbitMQ 4.2+ this also includes the Prometheus https endpoint; use amqp_endpoint for AMQPS."
   value       = local.broker_endpoints
 }
 

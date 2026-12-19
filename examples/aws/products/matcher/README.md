@@ -199,6 +199,6 @@ to a size.*
 
 The broker is roughly four times the other two datastores combined and its
 necessity is the least certain thing in this directory. There is no cheaper
-AmazonMQ option: only the `mq.m5.*` and `mq.m7g.*` families are accepted for the
-RabbitMQ engine, and the burstable `mq.t3.micro` (~USD 20/month) is
-**ActiveMQ-only**. Confirm before applying, or start with `mode = "shared"`.
+AmazonMQ option: RabbitMQ 4.x, the version these examples create, runs only on
+`mq.m7g.*`, and AWS no longer creates RabbitMQ brokers on the burstable
+`mq.t3.micro`. Confirm before applying, or start with `mode = "shared"`.

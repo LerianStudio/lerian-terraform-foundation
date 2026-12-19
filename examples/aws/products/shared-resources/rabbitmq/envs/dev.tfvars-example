@@ -1,12 +1,12 @@
 ################################################################################
 # products/shared-resources/rabbitmq — dev
 #
-# THERE IS NO CHEAP AMAZONMQ BROKER. The RabbitMQ engine only accepts the
-# mq.m5.* and mq.m7g.* families; mq.m7g.medium is the smallest of them, at
-# roughly USD 100/month. The burstable mq.t2.* / mq.t3.* types are ActiveMQ-ONLY
-# and AWS rejects them for RabbitMQ in EVERY deployment mode, SINGLE_INSTANCE
-# included — the module asserts this at plan time rather than letting
-# CreateBroker fail. dev's only lever is the node count.
+# THERE IS NO CHEAP AMAZONMQ BROKER. RabbitMQ 4.x runs only on mq.m7g.*, and
+# mq.m7g.medium is the smallest RabbitMQ type AWS still creates, at roughly
+# USD 100/month. mq.t3.micro is closed to new RabbitMQ brokers (AWS ended
+# support for it on 2026-10-01) and mq.t2.* is not offered for RabbitMQ. The
+# module asserts the type at plan time rather than letting CreateBroker fail.
+# dev's only lever is the node count.
 #
 # OPT-IN: applying this directory is what enables the shared RabbitMQ tier.
 # There is no rabbitmq_enabled toggle. At USD 100/month for a dev broker, not
@@ -58,8 +58,36 @@ broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 
 host_instance_type = "mq.m7g.medium"
-engine_version     = "3.13"
+engine_version     = "4.3"
 mq_admin_user      = "rabbitmqadmin"
+
+# RabbitMQ 4.x caps a message at 512 KiB (524288) by default; 3.13 accepted 128
+# MiB. 134217728 (128 MiB) is both the 3.13 behaviour and the AWS maximum. Products
+# need it: Pix DICT reconciliation buckets, Reporter filters and Midaz transaction
+# events can exceed 512 KiB. Setting this map replaces the default: keep
+# max_message_size = 134217728 in it when you add other keys (connection_max,
+# vhost_max, ...); { connection_max = 2000 } alone loses the 128 MiB.
+# A 3.13 broker never gets a configuration, so the default is harmless there.
+# Use {} in three temporary cases (precautions: none is a documented AWS rule,
+# none has been run against AWS): the apply that moves engine_version from 3.13
+# to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker
+# already on 4.x that you want to run apart from attaching the configuration. On
+# a module-managed broker, restore the map in the next apply, once the broker
+# reports the new version (module UPGRADE-GUIDE steps 3 to 5).
+# A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+# configuration attached outside Terraform with keys the module cannot render,
+# such as consumer_timeout at another value, heartbeat, OAuth 2.0, LDAP or
+# mTLS settings) keeps {} for good. A configuration holding only AWS's
+# generated defaults (secure.management.http.headers.enabled = true,
+# consumer_timeout = 1800000) is not external. The restore rule does not apply
+# to it; its limits go in its own configuration (module UPGRADE-GUIDE,
+# "Externally configured brokers").
+# Changing the map, and the first apply against a broker already on 4.x, reboots
+# the broker when apply_immediately = true (every dev example), or waits for the
+# maintenance window when false (stg, prd).
+resource_limits = {
+  max_message_size = 134217728
+}
 
 port                   = 5671
 console_port           = 443

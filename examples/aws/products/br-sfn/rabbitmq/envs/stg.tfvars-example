@@ -1,15 +1,20 @@
 ################################################################################
 # products/br-sfn/rabbitmq — stg
 #
-# CLUSTER_MULTI_AZ on mq.m5.large: the first topology that exercises a real
+# CLUSTER_MULTI_AZ on mq.m7g.large: the first topology that exercises a real
 # cluster. Three broker nodes instead of dev's one, on a larger type than dev's
 # mq.m7g.medium — this is the step where the cost of the broker becomes visible.
 #
-# mq.m5.large is a sizing decision, not a floor: for RabbitMQ the deployment mode
-# does not constrain the instance type, and mq.m7g.medium clusters perfectly well
-# if stg only needs to rehearse the topology.
+# mq.m7g.large is a sizing decision, not a floor: for RabbitMQ the deployment mode
+# does not constrain the instance type, and mq.m7g.medium can also run
+# CLUSTER_MULTI_AZ (on 4.x with 5 GB of disk and lower default limits per node,
+# so treat it as a rehearsal size) if stg only needs to rehearse the topology.
 #
 # Copy to stg.tfvars before use.
+#
+# Disk: an mq.m7g.large cluster node gets a 15 GB disk by
+# default (mq.m5.large had 200 GB). Terraform cannot raise it yet, so size queue
+# backlogs accordingly. See the rabbitmq-amazonmq module README.
 ################################################################################
 
 region      = "us-east-1"
@@ -47,7 +52,7 @@ console_port           = 443
 enable_console_ingress = true
 
 ################################################################################
-# Broker — CLUSTER_MULTI_AZ on mq.m5.large
+# Broker — CLUSTER_MULTI_AZ on mq.m7g.large
 #
 # append_deployment_suffix stays true: it is what makes the SINGLE_INSTANCE ->
 # CLUSTER_MULTI_AZ migration a side-by-side procedure (the -single and -cluster
@@ -57,9 +62,38 @@ enable_console_ingress = true
 
 broker_deployment_mode   = "CLUSTER_MULTI_AZ"
 append_deployment_suffix = true
-host_instance_type       = "mq.m5.large"
-engine_version           = "3.13"
+host_instance_type       = "mq.m7g.large"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
+
+# RabbitMQ 4.x caps a message at 512 KiB (524288) by default; 3.13 accepted 128
+# MiB. 134217728 (128 MiB) is both the 3.13 behaviour and the AWS maximum. Products
+# need it: Pix DICT reconciliation buckets, Reporter filters and Midaz transaction
+# events can exceed 512 KiB. Setting this map replaces the default: keep
+# max_message_size = 134217728 in it when you add other keys (connection_max,
+# vhost_max, ...); { connection_max = 2000 } alone loses the 128 MiB.
+# A 3.13 broker never gets a configuration, so the default is harmless there.
+# Use {} in three temporary cases (precautions: none is a documented AWS rule,
+# none has been run against AWS): the apply that moves engine_version from 3.13
+# to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker
+# already on 4.x that you want to run apart from attaching the configuration. On
+# a module-managed broker, restore the map in the next apply, once the broker
+# reports the new version (module UPGRADE-GUIDE steps 3 to 5).
+# A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+# configuration attached outside Terraform with keys the module cannot render,
+# such as consumer_timeout at another value, heartbeat, OAuth 2.0, LDAP or
+# mTLS settings) keeps {} for good. A configuration holding only AWS's
+# generated defaults (secure.management.http.headers.enabled = true,
+# consumer_timeout = 1800000) is not external. The restore rule does not apply
+# to it; its limits go in its own configuration (module UPGRADE-GUIDE,
+# "Externally configured brokers").
+# Changing the map, and the first apply against a broker already on 4.x, reboots
+# the broker when apply_immediately = true (every dev example), or waits for the
+# maintenance window when false (stg, prd).
+# Ignored in mode = "shared": products/shared-resources/rabbitmq sets those limits.
+resource_limits = {
+  max_message_size = 134217728
+}
 
 auto_minor_version_upgrade = true
 apply_immediately          = false

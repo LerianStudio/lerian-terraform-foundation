@@ -7,12 +7,11 @@
 # subchart is `enabled: false` and the application's RABBITMQ_ENABLED defaults to
 # "false". Applying this directory is a decision, not a default.
 #
-# And there is no cheap AmazonMQ RabbitMQ broker. The engine only accepts the
-# mq.m5.* and mq.m7g.* families, so the floor is a SINGLE_INSTANCE mq.m7g.medium
-# at roughly USD 100/month (us-east-1 on-demand, ESTIMATE) — more than this
+# And there is no cheap AmazonMQ RabbitMQ broker. RabbitMQ 4.x runs only on
+# mq.m7g.*, and mq.t3.micro is closed to new RabbitMQ brokers (AWS ended support
+# for it on 2026-10-01), so the floor is a SINGLE_INSTANCE mq.m7g.medium at
+# roughly USD 100/month (us-east-1 on-demand, ESTIMATE) — more than this
 # product's PostgreSQL and Valkey put together, and comparable to its DocumentDB.
-# mq.t3.micro is an ActiveMQ-ONLY type: cheap, and refused outright for RabbitMQ
-# in every deployment mode.
 #
 # If the event bus is not needed in this environment, DO NOT APPLY this
 # directory. If it is needed but the cost is not, set mode = "shared" and
@@ -68,20 +67,52 @@ enable_console_ingress = true
 ################################################################################
 # Broker — SINGLE_INSTANCE on mq.m7g.medium
 #
-# mq.m7g.medium is the smallest type the RabbitMQ engine offers, and it supports
-# CLUSTER_MULTI_AZ exactly as well as SINGLE_INSTANCE: for RabbitMQ the deployment
+# mq.m7g.medium is the smallest type AWS still creates for RabbitMQ, and it supports
+# CLUSTER_MULTI_AZ as well as SINGLE_INSTANCE: for RabbitMQ the deployment
 # mode does not constrain the instance type at all. What dev saves by staying
 # SINGLE_INSTANCE is the node count — one broker instead of three.
+# (On 4.x a medium cluster node gets only 5 GB of disk and AWS rates the size for
+# evaluation, so treat it as a rehearsal size.)
 #
-# The module rejects any type outside mq.m5.* / mq.m7g.* at plan time, so an
-# ActiveMQ-only type such as mq.t3.micro fails before the apply starts.
+# The module rejects any type outside mq.m5.* / mq.m7g.* at plan time, so a
+# type such as mq.t3.micro fails before the apply starts, and it rejects mq.m5.*
+# for any 4.x engine_version.
 ################################################################################
 
 broker_deployment_mode   = "SINGLE_INSTANCE"
 append_deployment_suffix = true
 host_instance_type       = "mq.m7g.medium"
-engine_version           = "3.13"
+engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
+
+# RabbitMQ 4.x caps a message at 512 KiB (524288) by default; 3.13 accepted 128
+# MiB. 134217728 (128 MiB) is both the 3.13 behaviour and the AWS maximum. Products
+# need it: Pix DICT reconciliation buckets, Reporter filters and Midaz transaction
+# events can exceed 512 KiB. Setting this map replaces the default: keep
+# max_message_size = 134217728 in it when you add other keys (connection_max,
+# vhost_max, ...); { connection_max = 2000 } alone loses the 128 MiB.
+# A 3.13 broker never gets a configuration, so the default is harmless there.
+# Use {} in three temporary cases (precautions: none is a documented AWS rule,
+# none has been run against AWS): the apply that moves engine_version from 3.13
+# to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker
+# already on 4.x that you want to run apart from attaching the configuration. On
+# a module-managed broker, restore the map in the next apply, once the broker
+# reports the new version (module UPGRADE-GUIDE steps 3 to 5).
+# A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+# configuration attached outside Terraform with keys the module cannot render,
+# such as consumer_timeout at another value, heartbeat, OAuth 2.0, LDAP or
+# mTLS settings) keeps {} for good. A configuration holding only AWS's
+# generated defaults (secure.management.http.headers.enabled = true,
+# consumer_timeout = 1800000) is not external. The restore rule does not apply
+# to it; its limits go in its own configuration (module UPGRADE-GUIDE,
+# "Externally configured brokers").
+# Changing the map, and the first apply against a broker already on 4.x, reboots
+# the broker when apply_immediately = true (every dev example), or waits for the
+# maintenance window when false (stg, prd).
+# Ignored in mode = "shared": products/shared-resources/rabbitmq sets those limits.
+resource_limits = {
+  max_message_size = 134217728
+}
 
 auto_minor_version_upgrade = true
 apply_immediately          = true

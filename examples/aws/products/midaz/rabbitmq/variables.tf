@@ -192,13 +192,19 @@ variable "append_deployment_suffix" {
 }
 
 variable "engine_version" {
-  description = "RabbitMQ engine version."
+  description = "RabbitMQ engine version as major.minor. 4.x requires an mq.m7g.* host_instance_type. An existing 3.13 broker must pin \"3.13\"; AWS rejects a direct 3.13 -> 4.3 change. A broker already on 4.x must pin its current version until you choose to move it, and never 3.13 (see the module docs/UPGRADE-GUIDE.md)."
   type        = string
-  default     = "3.13"
+  default     = "4.3"
+}
+
+variable "resource_limits" {
+  description = "RabbitMQ 4.x resource limits as { cuttlefish key = number }, applied by the module through an aws_mq_configuration when engine_version is 4.x or later. The default raises max_message_size to 134217728 (128 MiB, the AWS maximum and the 3.13 behaviour) over the 4.x default of 524288 (512 KiB). Setting this variable replaces the whole default map, it does not merge: { connection_max = 2000 } alone loses the 128 MiB message size, so keep max_message_size = 134217728 in it when you add other keys. Ignored in mode = \"shared\": the shared broker's limits are set by products/shared-resources/rabbitmq resource_limits. A 3.13 broker never gets a configuration, so the default is harmless there. {} creates no configuration (AWS defaults). Use {} in three temporary cases (precautions: none is a documented AWS rule, none has been run against AWS): the apply that moves engine_version from 3.13 to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker already on 4.x that you want to run apart from attaching the configuration. On a module-managed broker, restore the map in the next apply, once the broker reports the new version (module UPGRADE-GUIDE steps 3 to 5). A fourth case is permanent: an externally configured broker (3.13 or 4.x, configuration attached outside Terraform with keys the module cannot render, such as consumer_timeout at another value, heartbeat, OAuth 2.0, LDAP or mTLS settings) keeps {} for good, the restore rule does not apply to it, a configuration holding only AWS's generated defaults (secure.management.http.headers.enabled = true, consumer_timeout = 1800000) is not external, and its limits go in its own configuration (module UPGRADE-GUIDE, Externally configured brokers). A change needs a broker reboot (the provider does it when apply_immediately = true; with false it waits for the maintenance window). On a broker already on 4.x that is not externally configured, the first apply attaches the module configuration, replacing its configuration, and reboots it. Keys and validation: see the module README."
+  type        = map(number)
+  default     = { max_message_size = 134217728 }
 }
 
 variable "host_instance_type" {
-  description = "Broker instance type. The RabbitMQ engine only accepts the mq.m5.* and mq.m7g.* families, and accepts all of them in BOTH deployment modes; mq.t2.* / mq.t3.* are ActiveMQ-only and fail CreateBroker. mq.m7g.medium is the smallest RabbitMQ type there is, which is why it is the default. The module enforces this at plan time."
+  description = "Broker instance type. RabbitMQ 4.x runs only on mq.m7g.*; mq.m5.* is accepted only for a broker still pinned to engine_version 3.13 (AWS stops creating 3.13 and mq.m5 RabbitMQ brokers on 2027-02-08 and retires mq.m5 for RabbitMQ on 2027-03-22). Both modes accept every size. mq.t3.micro is not an option for RabbitMQ: AWS no longer creates RabbitMQ brokers on it, and existing ones reached end of support on 2026-10-01; mq.t2.* is not offered for RabbitMQ. mq.m7g.medium is the smallest RabbitMQ type AWS still creates, which is why it is the default. The module enforces this at plan time."
   type        = string
   default     = "mq.m7g.medium"
 }
@@ -210,7 +216,7 @@ variable "mq_admin_user" {
 }
 
 variable "auto_minor_version_upgrade" {
-  description = "Let AmazonMQ apply minor engine upgrades automatically."
+  description = "Let AmazonMQ apply patch upgrades automatically, in the maintenance window. Keep true: AWS requires it for RabbitMQ 3.13 and later (the provider default is false)."
   type        = bool
   default     = true
 }

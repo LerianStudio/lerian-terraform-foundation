@@ -371,9 +371,9 @@ Two datastores have no cheap corner:
 - **DocumentDB.** `db.t3.medium` is the smallest class the service offers; the
   RDS micro/small range does not exist for it, and the module rejects those
   values with a plan-time precondition.
-- **AmazonMQ RabbitMQ.** Only the `mq.m5.*` and `mq.m7g.*` families are
-  accepted. `mq.t3.micro` (~USD 20/month) is **ActiveMQ-only** and AmazonMQ
-  refuses it for RabbitMQ in every deployment mode. Dev's only lever is
+- **AmazonMQ RabbitMQ.** RabbitMQ 4.x runs only on `mq.m7g.*` (`mq.m5.*` only
+  for a broker still pinned to 3.13), and `mq.t3.micro` is closed to new
+  RabbitMQ brokers. Dev's only lever is
   `SINGLE_INSTANCE`.
 
 For either one, `mode = "shared"` on that root consumes the corresponding
