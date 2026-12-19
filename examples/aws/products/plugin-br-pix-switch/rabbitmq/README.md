@@ -209,12 +209,41 @@ That is why dev is `SINGLE_INSTANCE` and stg/prd are `CLUSTER_MULTI_AZ`: the
 saving in dev is the **node count** — one broker instead of three — not a cheaper
 instance type, because AmazonMQ has no cheap RabbitMQ type to offer.
 
-An environment that already has a broker keeps its own `envs/<env>.tfvars`, which
-must pin `engine_version = "3.13"` and its `host_instance_type` explicitly: AWS
-rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to 4.3, after the
-move to `mq.m7g.*`). For the 4.x behaviour changes and the upgrade steps see the
-module README and `docs/UPGRADE-GUIDE.md` of
+An environment whose broker still runs 3.13 keeps its own `envs/<env>.tfvars`,
+which must pin `engine_version = "3.13"` and its `host_instance_type`
+explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the path is 3.13 to 4.2 to
+4.3, after the move to `mq.m7g.*`). A broker already on 4.x must pin its current
+version (for example `"4.2"`) until you choose to move it, and must never be
+pinned back to 3.13: AWS rejects downgrades. For the 4.x behaviour changes and
+the upgrade steps see the module README and `docs/UPGRADE-GUIDE.md` of
 `examples/aws/_modules/rabbitmq-amazonmq`.
+
+**Resource limits.** RabbitMQ 4.x caps a message at 512 KiB by default (3.13
+accepted 128 MiB, 134217728 bytes) and sets its other limits through a broker
+configuration. The `resource_limits` variable, passed to the module, renders
+that configuration; the default raises `max_message_size` to 134217728 (128 MiB,
+the AWS maximum), which keeps the 3.13 behaviour. The map you set replaces the
+default instead of merging with it: a map with only `connection_max` loses the
+128 MiB message size, so keep `max_message_size = 134217728` in the map next to
+`connection_max`, `vhost_max` or any other key the module documents. Ignored in
+`mode = "shared"`: the shared broker's limits are set by
+`products/shared-resources/rabbitmq` `resource_limits`. A change is applied by a
+broker reboot, which the provider performs when `apply_immediately = true`; with
+`apply_immediately = false` (the stg and prd examples) it waits for the
+maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
+never gets a configuration, so the default is harmless while the broker is on
+3.13 and nothing needs changing. Use `resource_limits = {}` only in three cases. None is a documented AWS
+rule and none has been run against AWS, so treat them as precautions: the apply
+that moves `engine_version` from 3.13 to 4.2, the apply that moves it from 4.2
+to 4.3, and a first apply on a broker already on 4.x that you want to run apart
+from attaching the configuration. Restore the map in the next apply, once the
+broker reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3
+to 5). On a broker already on 4.x, the first
+apply attaches the module configuration and reboots the broker when
+`apply_immediately = true`, replacing any configuration attached outside
+Terraform: copy those limits into `resource_limits` first. On a 4.2 to 4.3 bump
+the old configuration stays in AWS (`skip_destroy`); delete it by hand when no
+broker uses it.
 
 ## Outputs
 

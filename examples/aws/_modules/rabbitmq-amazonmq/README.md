@@ -38,6 +38,7 @@ is the one thing that does have to know it — see `shared_broker_name` under
 | `aws_mq_broker` | `{product}-{env}-rabbitmq-{single\|cluster}` |
 | `aws_security_group` + ingress rules | `{product}-{env}-rabbitmq-sg` |
 | `aws_secretsmanager_secret` | `{product}-{env}-rabbitmq/password` |
+| `aws_mq_configuration` | `{product}-{env}-rabbitmq-{single\|cluster}-{engine_version}` (only when the engine major is 4 or higher and `resource_limits` is not empty) |
 
 Preserved from the pre-v2 stack: both topologies, the one-subnet-per-AZ spreading
 (`subnets_by_az` grouping, capped at the RabbitMQ maximum of 3), and the
@@ -75,7 +76,10 @@ New brokers default to RabbitMQ 4.3 on `mq.m7g.*` (Graviton). What that changes:
   argument becomes a quorum queue. Quorum queues have a default redelivery limit
   of 20, after which a message is dead-lettered or dropped. Plain (non-mirrored)
   classic queues are still supported as a non-replicated type; classic mirrored
-  queues are not.
+  queues are not. Before the 3.13 to 4.2 upgrade, migrate classic queues to
+  quorum queues (mandatory for mirrored, recommended for plain classic because
+  the AWS pages disagree on whether they block it): see step 2 of
+  `docs/UPGRADE-GUIDE.md`.
 - **Removed or changed in 4.3.** Transient non-exclusive queues (non-durable and
   non-exclusive) are rejected; global QoS (`basic.qos` with `global=true`) is
   rejected, so use per-consumer prefetch; classic queue v1 storage
@@ -99,13 +103,21 @@ New brokers default to RabbitMQ 4.3 on `mq.m7g.*` (Graviton). What that changes:
   queues. `mq.m7g.medium` is lower still (cluster: 100 connections, 300 channels,
   100 queues). `SINGLE_INSTANCE` on `mq.m7g.medium` (every dev example): 100
   connections, 500 channels, 10 consumers per channel, 500 queues, 10 vhosts.
-  Limits can be raised through a configuration revision once the broker is on
-  4.x; this module does not manage one. On `mq.m7g.medium`, though, 10 vhosts
-  is also the hard maximum: a configuration revision cannot raise it (AWS page
-  `rabbitmq-resource-hard-limit.html`). Anything that creates a vhost per
-  product or per tenant counts against it; Tenant Manager, for one, creates
-  vhosts for the tenants it onboards. The full tables are on the AWS page
-  "Amazon MQ for RabbitMQ default resource limits".
+  Limits are changed through a broker configuration, which this module manages
+  from the `resource_limits` input (see "Resource limits" below). On
+  `mq.m7g.medium`, 10 vhosts is also the hard maximum: no configuration can
+  raise `vhost_max` above 10 there (AWS page `rabbitmq-resource-hard-limit.html`).
+  Anything that creates a vhost per product or per tenant counts against it;
+  Tenant Manager, for one, creates vhosts for the tenants it onboards. The full
+  tables are on the AWS page "Amazon MQ for RabbitMQ default resource limits".
+- **512 KiB maximum message size.** 3.13 accepted messages up to 128 MiB
+  (134217728 bytes; AWS writes it as 128 MB); 4.x
+  defaults to 524288 bytes and answers a larger publish with `406
+  PRECONDITION_FAILED - message size ... is larger than configured max size
+  524288`. Pix DICT reconciliation buckets, Reporter filters and Midaz
+  transaction events can exceed that, so the module's `resource_limits` default
+  raises `max_message_size` to 134217728 (128 MiB, the AWS maximum on every
+  `mq.m7g` size).
 - **Disk per node.** `SINGLE_INSTANCE` on every `mq.m7g.*` size gets a fixed
   200 GB volume. `CLUSTER_MULTI_AZ` defaults per node are 5 GB (medium), 15 GB
   (large) and 25 GB (xlarge), with a maximum of 25, 75 and 125 GB. AWS lets
@@ -121,6 +133,83 @@ New brokers default to RabbitMQ 4.3 on `mq.m7g.*` (Graviton). What that changes:
 Existing 3.13 brokers stay as they are only if their tfvars pin
 `engine_version = "3.13"` and their current `host_instance_type`. See
 `docs/UPGRADE-GUIDE.md` for the upgrade path.
+
+### Resource limits
+
+From RabbitMQ 4, AWS sets resource limits only through a broker configuration
+(cuttlefish lines, `key = value`), which must be associated with the broker and
+applied by a reboot. The module does that from `resource_limits`
+(`map(number)`):
+
+```hcl
+resource_limits = {
+  max_message_size = 134217728 # module default: 128 MiB, the 3.13 behaviour
+  connection_max   = 2000      # mq.m7g.large or larger: mq.m7g.medium caps
+  vhost_max        = 20        # connection_max at 300 and vhost_max at 10
+}
+```
+
+- Keys: `connection_max`, `channel_max_per_node`, `cluster_queue_limit`,
+  `vhost_max`, `runtime_parameters.limits.shovel`, `cluster_exchange_limit`,
+  `consumer_max_per_channel`, `max_message_size`. Anything else fails
+  validation; values must be non-negative integers and `max_message_size` must
+  be between 1 and 134217728. Values above the hard maximum of the instance size
+  are rejected by AWS, not by the module.
+- **Setting it replaces the default.** `resource_limits` is a map variable, so a
+  value you set replaces the whole default map instead of merging with it. Keep
+  `max_message_size = 134217728` in it when you add other keys, or the broker
+  falls back to the 4.x default of 512 KiB.
+- **Shared mode.** In `mode = "shared"` the module creates nothing, so
+  `resource_limits` is ignored; the shared broker's limits come from
+  `products/shared-resources/rabbitmq` `resource_limits`.
+- It renders one `aws_mq_configuration` (engine `RabbitMQ`, the module's
+  `engine_version`) and attaches its latest revision to the broker. This happens
+  only when the engine major is 4 or higher: a 3.x broker gets no configuration
+  (4.x content does not belong on a 3.x broker). `{}` creates no configuration and
+  leaves AWS defaults. Output `configuration_id` is `null` when none exists.
+- **Reboot.** A new revision takes effect only on a broker reboot. The
+  `hashicorp/aws` provider calls `RebootBroker` after `UpdateBroker` when
+  `apply_immediately = true` (a brief outage, one node at a time in a cluster);
+  with `false` the revision waits for the next maintenance window reboot, and
+  `terraform plan` shows the diff until then.
+- **Engine bump.** `engine_version` is immutable on `aws_mq_configuration`, so a
+  4.2 to 4.3 bump replaces it (`create_before_destroy`): the new configuration
+  is created and the broker is switched to it in the same call as the engine
+  change. This sequence is **untested against AWS** and AWS does not document
+  it. The engine version is part of its name so both can coexist. The old
+  configuration is **kept in AWS** (`skip_destroy = true`): Terraform drops it
+  from state and never deletes it. With `apply_immediately = false` (every stg
+  and prd example, and the shared-resources default) the provider does not
+  reboot the broker, so the old configuration is still the broker's current one
+  until the maintenance window, and AWS answers `DeleteConfiguration` with 409
+  "Configuration ID is already in use". Deleting it would fail the apply and
+  leave a deposed object in state (the provider retries the 409 from provider
+  6.56.0 on; earlier versions fail at once, and the module allows >= 6.42.0).
+  Remove retired configurations by hand once no broker uses them. For the same
+  reason `terraform destroy` leaves the `<broker>-<version>` configurations in
+  AWS: delete them by hand after the broker is gone.
+- **Emptying the map later.** Going to `{}` drops the configuration from state
+  and leaves it in AWS; it does not detach it from a broker that already uses
+  it. Set the keys to the values you want (for instance the AWS defaults)
+  rather than removing them.
+- **A broker already on 4.x.** The first apply after adopting this module
+  creates the configuration and attaches it: `UpdateBroker`, then `RebootBroker`
+  when `apply_immediately = true` (the dev default, an unannounced outage), or
+  at the maintenance window reboot when `false`. It **replaces** any
+  configuration attached outside Terraform, so keys set there (for example a
+  `connection_max` raised in the console) are lost. Copy them into
+  `resource_limits` before applying, and run the apply in a window.
+- **When to use `{}`.** A 3.13 broker never gets a configuration (the module
+  skips it below 4.x), so while the broker is on 3.13 the default is harmless and
+  nothing needs changing. Use `resource_limits = {}` only in three cases. None is
+  a documented AWS rule and none has been run against AWS, so treat them as
+  precautions: the apply that moves `engine_version` from 3.13 to 4.2, the apply
+  that moves it from 4.2 to 4.3, and a first apply on a broker already on 4.x that
+  you want to run apart from attaching the configuration. Without `{}` the engine
+  change and the configuration change go in the same `UpdateBroker` call. With
+  `{}` the broker block keeps the configuration it already has (it is optional
+  and computed), so the engine change goes alone. Restore the map in the next
+  apply, once the broker reports the new version. See `docs/UPGRADE-GUIDE.md`.
 
 ## Fixes applied during the migration
 
@@ -267,6 +356,7 @@ Every resolved source gets one rule per port in the `ingress_ports` output —
 | `engine_type` | string | `"RabbitMQ"` | The preconditions assume RabbitMQ. |
 | `engine_version` | string | `"4.3"` | RabbitMQ version as major.minor. 4.x requires an `mq.m7g.*` instance type (precondition-enforced). Existing 3.13 brokers must pin `"3.13"`. |
 | `host_instance_type` | string | `"mq.m7g.large"` | RabbitMQ 4.x runs only on `mq.m7g.*`; `mq.m5.*` is accepted only for a broker pinned to 3.13. Both work in both modes. Smallest is `mq.m7g.medium`. Precondition-enforced. |
+| `resource_limits` | map(number) | `{ max_message_size = 134217728 }` | RabbitMQ 4.x resource limits, applied through an `aws_mq_configuration` (engine major >= 4 only). Default keeps the 3.13 128 MiB message size over the 4.x default of 512 KiB. A map you set replaces the default. `{}` creates no configuration; use it only in the three cases under "Resource limits" (the 3.13 to 4.2 apply, step 5a of the 4.2 to 4.3 upgrade, and a first apply on a broker already on 4.x that you want to run apart from attaching the configuration). A change needs a broker reboot (done by the provider when `apply_immediately = true`). See "Resource limits". |
 | `publicly_accessible` | bool | `false` | Public access to the broker. |
 | `auto_minor_version_upgrade` | bool | `true` | Automatic patch upgrades in the maintenance window. Must stay `true`: AWS requires it for RabbitMQ 3.13 and later. |
 | `apply_immediately` | bool | `true` | Skip the maintenance window. |
@@ -283,6 +373,7 @@ Every resolved source gets one rule per port in the `ingress_ports` output —
 | `security_group_id` | Broker SG. `null` in shared mode. |
 | `secret_arn` | ARN of the password secret. |
 | `secret_name` | Name of the password secret. |
+| `configuration_id` | ID of the `aws_mq_configuration` carrying `resource_limits`; `null` when none is created. |
 | `identifier` | Broker id (`b-xxxxxxxx`). In shared mode, the id of the resolved shared broker. |
 | `amqp_endpoint` | Full `amqps://host:5671` URI, in both modes. |
 | `console_url` | RabbitMQ management console URL, in both modes. Reachability depends on the `enable_console_ingress` rules of whoever owns the broker. |

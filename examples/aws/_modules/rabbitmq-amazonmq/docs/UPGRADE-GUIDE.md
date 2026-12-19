@@ -24,7 +24,22 @@ engine change from 3.13 straight to 4.3, which AWS rejects (there is no direct
 so a later change of either default cannot reach the broker unannounced. Note
 that an unpinned `host_instance_type` in a stg or prd env lands on the
 product-root default `mq.m7g.medium`, which for a cluster means 5 GB of disk per
-node and a size AWS rates for evaluation.
+node and a size AWS rates for evaluation. This pin is only for a broker that
+still runs 3.13. A broker already on 4.x must pin its current version (for
+example `"4.2"`) until you choose to move it, because a plain apply on the
+unpinned 4.3 default plans the 4.2 to 4.3 upgrade; and it must never be pinned
+back to 3.13: AWS rejects downgrades.
+
+**A broker already on 4.x** (created on 4.x, upgraded by AWS, or already moved
+by you) is affected differently: with the default `resource_limits`, its first
+apply after adopting this module creates the module configuration and attaches
+it, which **replaces any configuration attached outside Terraform** (keys set
+there, such as a `connection_max` raised in the console, are lost) and reboots
+the broker: immediately with `apply_immediately = true` (the dev default, an
+unannounced outage), or at the maintenance window with `false`. Copy any limits
+you set outside Terraform into `resource_limits` before applying, and run the
+apply in a window, or set `resource_limits = {}` for that first apply and
+attach the configuration in a separate one (see "When `{}` is used" under step 5).
 
 **Do not just change `engine_version`.** The order is below, and each step is
 its own `terraform apply`, so you can confirm the broker is healthy in between.
@@ -39,20 +54,141 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    only be raised once the broker is on 4.x, and only outside Terraform. Check
    per-node disk use and queue depth first, and choose a larger `mq.m7g` size if
    needed.
-2. **Migrate classic mirrored queues to quorum queues.** RabbitMQ 4 does not
-   support mirroring of classic queues. Single-instance brokers cannot hold
-   mirrored queues, and cluster brokers without them can skip this step. Queue
-   type is fixed at declaration, so this means declaring new quorum queues and
-   moving publishers and consumers over (or a policy and shovel based move),
-   which is application work and happens outside Terraform. AWS recommends
-   finishing it by 2027-05-14. AWS checks readiness when the upgrade starts.
-3. **3.13 to 4.2.** Set `engine_version = "4.2"` and apply. AmazonMQ supports
-   in-place upgrades from 3.13 to 4.2 only.
-4. **4.2 to 4.3.** Set `engine_version = "4.3"` and apply. 4.3 can only be
-   reached from 4.2.
+2. **Migrate classic queues to quorum queues.** Before the 3.13 to 4.2 step,
+   migrate classic queues to quorum queues on any broker where that is possible,
+   with the Amazon MQ queue migration tool (RabbitMQ web console under Admin >
+   Queue Migration, or the HTTP API). It is mandatory for classic mirrored
+   queues, which RabbitMQ 4 does not support and which make AWS block the upgrade
+   (single-instance brokers cannot hold them; on cluster brokers AmazonMQ's
+   default policy `ha-all`, owned by AWS, mirrors every classic queue). It is
+   recommended for plain classic queues: they remain supported on 4.x, but the
+   AWS pages disagree on whether they block the upgrade (the in-place page,
+   `upgrading-rabbitmq-v3-to-v4-inplace.html`, says only mirrored queues do; the
+   troubleshooting page,
+   `troubleshooting-action-required-codes-rabbitmq-not-upgradeable-to-v4.html`,
+   says "the broker has classic queues"), and quorum is AWS's durability
+   recommendation on 4.x anyway. Queue type is fixed at declaration, so the
+   migration is application work outside Terraform (new quorum queues with
+   publishers and consumers moved over, or a policy and shovel based move). AWS
+   recommends finishing it by 2027-05-14. AWS checks readiness when the upgrade
+   starts. Both pages are under
+   https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/.
+3. **Check Khepri, then 3.13 to 4.2.** First confirm the broker does not have
+   the Khepri metadata store enabled. AWS documents that a 3.13 broker with
+   Khepri enabled has no in-place path to 4: the upgrade eligibility check puts
+   it in `CRITICAL_ACTION_REQUIRED` with `RABBITMQ_BROKER_NOT_UPGRADEABLE_TO_V4`
+   and applies nothing. Check through the management API (the console URL is
+   `terraform output console_url`; the user is `terraform output
+   admin_username`, and the password is in the secret
+   `{product}-{env}-rabbitmq/password`, written to a file as in Step 2 of the
+   cluster procedure below):
 
-**Downtime.** During 3.13 to 4.2, "Amazon MQ blocks all connections to the
-broker", and the downtime depends on queue depth, so drain queues first. The
+   ```bash
+   curl -s -u "$(terraform output -raw admin_username):$(cat /tmp/mq_password.txt)" \
+     "$(terraform output -raw console_url)/api/feature-flags" \
+     | jq '.[] | select(.name == "khepri_db") | {name, state}'
+   ```
+
+   `state` `"enabled"` means Khepri is on: do **not** run this step. AWS has no
+   in-place path for it and points to a blue-green deployment, which AmazonMQ
+   does not manage (`upgrading-rabbitmq-v3-to-v4-blue-green.html` on
+   docs.aws.amazon.com/amazon-mq/latest/developer-guide/). With this module the
+   side-by-side broker is a second module instance in a **separate root with its
+   own state**, built like Step 1 of "Single Instance to Cluster Mode" below but
+   with the same topology and `engine_version = "4.3"` (a new broker can start on
+   4.3 directly). The broker name is `{product}-{env}-rabbitmq-{single|cluster}`,
+   and the security group and the secret are named from `{product}-{env}` alone,
+   so `append_deployment_suffix` cannot separate two brokers of the same
+   topology: give the new root a different `product` value (for example
+   `midaz-mqmig`; the module accepts any lowercase value up to 24 characters).
+   The product roots under `examples/aws/products/` pin `product` by validation,
+   so the new root calls the module directly, as the Step 1 snippet does, instead
+   of being a copy of a product root. What changes against the single-to-cluster
+   procedure: the new broker has the same topology and a new engine, queues and
+   users are recreated on it (Step 2), and clients are repointed at the new
+   `terraform output` endpoint and secret (`midaz-mqmig-{env}-rabbitmq/password`
+   in the example); the old root is then destroyed. The new broker keeps the
+   `-mqmig` names afterwards. `"disabled"` (or no `khepri_db` entry) lets you
+   continue.
+   Sources: `upgrading-rabbitmq-v3-to-v4-inplace.html` and
+   `troubleshooting-action-required-codes-rabbitmq-not-upgradeable-to-v4.html`
+   on docs.aws.amazon.com/amazon-mq/latest/developer-guide/.
+
+   Then set `engine_version = "4.2"` **and `resource_limits = {}`** in the same
+   apply. The module attaches a configuration only on a 4.x engine, and without
+   `{}` this apply would create the 4.x configuration and attach it in the same
+   `UpdateBroker` call as the engine change, while the broker still runs 3.13.
+   AWS does not document that combination and it has not been run against AWS;
+   `{}` is a precaution, not a documented AWS rule, and it keeps the upgrade
+   (its own outage) free of a configuration change. AmazonMQ supports in-place
+   upgrades from 3.13 to 4.2 only.
+
+   If the eligibility check finds classic queues or Khepri, AWS puts the broker
+   in `CRITICAL_ACTION_REQUIRED` with `RABBITMQ_BROKER_NOT_UPGRADEABLE_TO_V4`,
+   applies nothing and leaves the broker available for publishing and consuming.
+   Per the AWS troubleshooting page, migrate the classic queues to quorum queues
+   with the Amazon MQ queue migration tool (RabbitMQ web console, Admin > Queue
+   Migration, or the HTTP API); if Khepri is enabled there is no in-place path,
+   so use a blue-green deployment instead. Once the underlying issue is resolved
+   Amazon MQ clears `CRITICAL_ACTION_REQUIRED` by itself, and AWS also lets you
+   clear it by updating the broker engine version back to 3.13 with `UpdateBroker`.
+   Do that outside Terraform: run `aws mq update-broker --broker-id <id>
+   --engine-version 3.13` and keep `engine_version = "3.13"` pinned in the
+   tfvars. Setting `"3.13"` in tfvars and applying does nothing: the provider
+   reads the current `EngineVersion` (still 3.13), so the plan shows no change.
+   With `apply_immediately = true`, the apply that triggered the check also
+   errors, because the provider waits for the broker to reach `RUNNING` and it
+   stays in `CRITICAL_ACTION_REQUIRED`. With `false` (the stg/prd examples) the
+   apply succeeds and the check runs at the maintenance window.
+   Source: `troubleshooting-action-required-codes-rabbitmq-not-upgradeable-to-v4.html`.
+4. **Restore `resource_limits`.** Once `describe-broker` reports
+   `EngineVersion` 4.2 with no pending values, remove the override (the module
+   default raises `max_message_size` to 128 MiB, the 3.13 behaviour; add the
+   other limits your workload needs) and apply. This creates the configuration
+   and attaches it; AWS applies it on a reboot, which the provider performs when
+   `apply_immediately = true`. After the upgrade the broker is on the 4.x default
+   limits (512 KiB messages among them) until this step lands. With
+   `apply_immediately = false` (stg and prd examples) the new configuration
+   waits for the maintenance window reboot, so in stg and prd set
+   `apply_immediately = true` (or reboot the broker manually) for this apply, in
+   a planned window; the check below must show the configuration current before
+   you start step 5.
+5. **4.2 to 4.3, in two applies.** 4.3 can only be reached from 4.2.
+   - **5a.** Set `engine_version = "4.3"` **and `resource_limits = {}`** and
+     apply. The module drops the 4.2 configuration from state (it is kept in AWS,
+     see below) and sends the engine change alone; the broker block is optional
+     and computed, so the broker keeps the configuration it has. Wait for
+     `describe-broker` to show 4.3 with no pending values.
+   - **5b.** Restore `resource_limits` and apply. The module creates the
+     `<broker>-4.3` configuration (its engine version cannot change in place, so
+     a 4.3 configuration is always a new object) and attaches it; AWS applies it
+     on a reboot, as in step 4.
+
+   **This sequence is untested against AWS, and so is the single-apply
+   alternative.** Leaving the map set and changing only `engine_version`
+   replaces the configuration (`create_before_destroy`) and switches the broker
+   to the new one in the same `UpdateBroker` call as the engine change. AWS does
+   not document that combination. Two applies are recommended because a failure
+   then lands on the engine change alone, with nothing to unwind. If a single
+   apply was run and failed after the new configuration was created, set
+   `resource_limits = {}`, apply the engine change, confirm 4.3, then restore the
+   map in a second apply; if that reports a name clash, delete the unused
+   `<broker>-4.3` configuration by hand first.
+
+   The old configuration is **kept in AWS** (the module sets `skip_destroy`;
+   Terraform never deletes it). With `apply_immediately = false` the broker would
+   still be using the old one until the maintenance window, and AWS refuses to
+   delete a configuration in use. Delete the retired configuration by hand once
+   no broker uses it.
+
+   **When `{}` is used.** Only in these cases, as precautions (none is a
+   documented AWS rule, none has been run against AWS): step 3 (3.13 to 4.2),
+   step 5a (4.2 to 4.3), and a first apply on a broker already on 4.x that you
+   want to run apart from attaching the configuration. Restore the map in the
+   next apply every time.
+
+**Downtime.** During 3.13 to 4.2, "Amazon MQ blocks all external traffic to the
+broker during the upgrade.", and the downtime depends on queue depth, so drain queues first. The
 endpoint does not change and no endpoint or code change is needed, provided the
 workload fits the 4.x limits and client requirements listed under "Before 4.2"
 below. A single-instance broker is unavailable while it restarts on the new
@@ -72,20 +208,22 @@ diff. Do not start a step before the previous one has really taken effect:
 
 ```bash
 aws mq describe-broker --broker-id <id> \
-  --query '{type:HostInstanceType,pendingType:PendingHostInstanceType,version:EngineVersion,pendingVersion:PendingEngineVersion}'
+  --query '{type:HostInstanceType,pendingType:PendingHostInstanceType,version:EngineVersion,pendingVersion:PendingEngineVersion,currentConfig:Configurations.Current,pendingConfig:Configurations.Pending}'
 ```
 
-Both pending values must be empty and `type`/`version` must show the result of
-the previous step. Alternatively set `apply_immediately = true` in the env tfvars
+Every pending value (`pendingType`, `pendingVersion` and `pendingConfig`) must be
+empty and `type`/`version`/`currentConfig` must show the result of the previous
+step. A configuration change (step 4) also waits for a reboot when
+`apply_immediately = false`. Alternatively set `apply_immediately = true` in the env tfvars
 for the duration of the upgrade and run each apply inside a planned outage.
 
 **Before 4.2** (the 3.13 to 4.2 step brings these):
 
 - Check connection, channel, queue and consumer counts against the 4.x default
-  resource limits. A configuration revision that raises them can only be applied
-  once the broker is on 4.x, and it needs another reboot to take effect, so if
-  the workload exceeds the defaults, plan that revision and reboot right after
-  the 3.13 to 4.2 step (this module does not manage configurations).
+  resource limits. A configuration that raises them can only be applied once the
+  broker is on 4.x, and it needs another reboot to take effect, so if the
+  workload exceeds the defaults, set them in `resource_limits` and apply right
+  after the 3.13 to 4.2 step (step 4 above).
 - Check the quorum queue redelivery limit of 20 (messages redelivered more often
   are dead-lettered or dropped).
 - Check client libraries: `amqplib` older than 0.10.7 or any client with
@@ -106,7 +244,11 @@ but does **not** upgrade cluster brokers, and a cluster broker still on 3.13
 loses network access that day. Finish the path above before then. If AWS performs
 either upgrade before you do, update `host_instance_type` / `engine_version` in
 that env's tfvars to what the broker now reports before the next apply.
-Otherwise Terraform plans a revert that AWS rejects.
+Otherwise Terraform plans a revert that AWS rejects. On a 4.x broker the next
+apply also creates the `resource_limits` configuration and attaches it, and so
+reboots the broker when `apply_immediately = true`. Run it in a window, or set
+`resource_limits = {}` for that apply and attach the configuration in a separate
+one (see "When `{}` is used" under step 5).
 
 ---
 
@@ -301,6 +443,10 @@ cd examples/aws/products/midaz/rabbitmq
 terraform destroy -var-file=envs/dev.tfvars
 ```
 
+Once a 4.x configuration exists, `terraform destroy` leaves the `<broker>-<version>`
+configurations in AWS (the module sets `skip_destroy`); delete them by hand once
+the broker is gone.
+
 ---
 
 ## Alternative: In-Place Upgrade (NOT RECOMMENDED)
@@ -396,9 +542,18 @@ terraform plan -var-file=envs/dev.tfvars
 # aws_mq_broker.main will be created
 # aws_secretsmanager_secret.mq_password will be destroyed
 # aws_secretsmanager_secret.mq_password will be created
+# aws_mq_configuration.main must be replaced   (created instead if the old broker ran 3.13; absent if resource_limits is {})
 ```
 
 **Verify the plan shows resource replacement, not just update.**
+
+When the old broker is already on 4.x, the configuration is replaced too
+(on 3.13 it had none, so the plan creates one): its name is built from the broker name, which
+carries `-single` / `-cluster`, so the new topology gets a new name
+(`midaz-dev-rabbitmq-single-4.3` becomes `midaz-dev-rabbitmq-cluster-4.3`).
+`create_before_destroy` creates the new configuration first and attaches it to the
+new broker. The old configuration stays in AWS (`skip_destroy`): Terraform drops
+it from state and never deletes it. Delete it by hand once no broker uses it.
 
 ### Step 3: Apply Terraform
 

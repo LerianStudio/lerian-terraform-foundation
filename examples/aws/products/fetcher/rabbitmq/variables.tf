@@ -201,9 +201,15 @@ variable "append_deployment_suffix" {
 }
 
 variable "engine_version" {
-  description = "RabbitMQ engine version as major.minor. 4.x requires an mq.m7g.* host_instance_type. An existing 3.13 broker must pin \"3.13\"; AWS rejects a direct 3.13 -> 4.3 change (see the module docs/UPGRADE-GUIDE.md)."
+  description = "RabbitMQ engine version as major.minor. 4.x requires an mq.m7g.* host_instance_type. An existing 3.13 broker must pin \"3.13\"; AWS rejects a direct 3.13 -> 4.3 change. A broker already on 4.x must pin its current version until you choose to move it, and never 3.13 (see the module docs/UPGRADE-GUIDE.md)."
   type        = string
   default     = "4.3"
+}
+
+variable "resource_limits" {
+  description = "RabbitMQ 4.x resource limits as { cuttlefish key = number }, applied by the module through an aws_mq_configuration when engine_version is 4.x or later. The default raises max_message_size to 134217728 (128 MiB, the AWS maximum and the 3.13 behaviour) over the 4.x default of 524288 (512 KiB). Setting this variable replaces the whole default map, it does not merge: { connection_max = 2000 } alone loses the 128 MiB message size, so keep max_message_size = 134217728 in it when you add other keys. Ignored in mode = \"shared\": the shared broker's limits are set by products/shared-resources/rabbitmq resource_limits. A 3.13 broker never gets a configuration, so the default is harmless there. {} creates no configuration (AWS defaults). Use {} only in three cases (precautions: none is a documented AWS rule, none has been run against AWS): the apply that moves engine_version from 3.13 to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker already on 4.x that you want to run apart from attaching the configuration. Restore the map in the next apply, once the broker reports the new version (module UPGRADE-GUIDE steps 3 to 5). A change needs a broker reboot (the provider does it when apply_immediately = true; with false it waits for the maintenance window). On a broker already on 4.x the first apply attaches the module configuration and reboots it. Keys and validation: see the module README."
+  type        = map(number)
+  default     = { max_message_size = 134217728 }
 }
 
 variable "host_instance_type" {

@@ -181,6 +181,89 @@ variable "apply_immediately" {
   default     = true
 }
 
+variable "resource_limits" {
+  description = <<-EOT
+    RabbitMQ resource limits, as { cuttlefish key = number }. From RabbitMQ 4 AWS
+    sets them only through a broker configuration, so the module renders this map
+    into an aws_mq_configuration ("key = value", one line per key, sorted) and
+    attaches it to the broker. It is applied ONLY when the engine major is >= 4:
+    a 3.x broker gets no configuration and keeps the 3.13 limits.
+
+    Allowed keys: connection_max, channel_max_per_node, cluster_queue_limit,
+    vhost_max, runtime_parameters.limits.shovel, cluster_exchange_limit,
+    consumer_max_per_channel, max_message_size. Values must be non-negative
+    integers.
+
+    The default raises max_message_size to 134217728 bytes (128 MiB, the AWS
+    maximum on every mq.m7g size). RabbitMQ 4.x defaults to 524288 (512 KiB) and
+    answers larger messages with "406 PRECONDITION_FAILED"; 3.13 accepted 128 MiB
+    (AWS lists it as 128 MB), so this keeps the 3.13 behaviour. Setting this
+    variable REPLACES the whole default map, it does not merge: keep
+    max_message_size = 134217728 in it when you add other keys. An empty map
+    creates no configuration and leaves every limit at the AWS default. Going
+    from a non-empty map back to {} drops the configuration from Terraform state
+    but does not detach it from a broker that already uses it: set the keys to
+    the values you want instead.
+
+    Ignored in mode = "shared" (the module creates nothing there): the shared
+    broker's limits come from products/shared-resources/rabbitmq resource_limits.
+
+    Changing the map creates a new configuration revision. AWS applies it only on
+    a broker reboot. With apply_immediately = true (the default) the hashicorp/aws
+    provider reboots the broker as part of the same apply (UpdateBroker followed
+    by RebootBroker, a brief outage); with false the revision waits for the next
+    maintenance window reboot. On a broker already on 4.x, the first apply
+    attaches the module configuration and so reboots it; it REPLACES any
+    configuration attached outside Terraform, so copy the limits set there into
+    this map first. Changing engine_version also replaces the configuration (its
+    engine_version is immutable): the new one is created and the broker is
+    switched to it, and the old one is kept in AWS (skip_destroy, so terraform
+    destroy leaves the configurations behind too), because with
+    apply_immediately = false the broker still uses it until the maintenance
+    window and AWS refuses to delete a configuration in use.
+
+    A 3.13 broker never gets a configuration, so the default is harmless while
+    the broker is on 3.13. Use {} only in three cases (precautions: none is a
+    documented AWS rule, none has been run against AWS): the apply that moves
+    engine_version from 3.13 to 4.2, the apply that moves it from 4.2 to 4.3, and
+    a first apply on a broker already on 4.x that you want to run apart from
+    attaching the configuration. Without {}, the engine change and the
+    configuration change would go in the same UpdateBroker call. Restore the map
+    in the next apply, once the broker reports the new version (see
+    docs/UPGRADE-GUIDE.md, steps 3 to 5).
+  EOT
+  type        = map(number)
+  default     = { max_message_size = 134217728 }
+
+  validation {
+    condition = alltrue([
+      for k in keys(var.resource_limits) : contains([
+        "connection_max",
+        "channel_max_per_node",
+        "cluster_queue_limit",
+        "vhost_max",
+        "runtime_parameters.limits.shovel",
+        "cluster_exchange_limit",
+        "consumer_max_per_channel",
+        "max_message_size",
+      ], k)
+    ])
+    error_message = "resource_limits accepts only these keys: connection_max, channel_max_per_node, cluster_queue_limit, vhost_max, runtime_parameters.limits.shovel, cluster_exchange_limit, consumer_max_per_channel, max_message_size."
+  }
+
+  validation {
+    # lookup, not an index: Terraform before 1.12 evaluates both sides of ||, so
+    # an index on a map without the key failed the plan.
+    condition     = lookup(var.resource_limits, "max_message_size", 1) >= 1 && lookup(var.resource_limits, "max_message_size", 1) <= 134217728
+    error_message = "resource_limits.max_message_size must be between 1 and 134217728 bytes (128 MiB, the AmazonMQ maximum on every mq.m7g size)."
+  }
+
+  validation {
+    condition     = alltrue([for v in values(var.resource_limits) : v >= 0 && floor(v) == v])
+    error_message = "resource_limits values must be non-negative integers."
+  }
+}
+
 variable "enable_general_logs" {
   description = "Export the RabbitMQ general log to CloudWatch Logs."
   type        = bool

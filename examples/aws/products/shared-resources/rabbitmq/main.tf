@@ -167,6 +167,7 @@ module "rabbitmq" {
   broker_deployment_mode   = var.broker_deployment_mode
   append_deployment_suffix = var.append_deployment_suffix
   engine_version           = var.engine_version
+  resource_limits          = var.resource_limits
   host_instance_type       = var.host_instance_type
   mq_admin_user            = var.mq_admin_user
 

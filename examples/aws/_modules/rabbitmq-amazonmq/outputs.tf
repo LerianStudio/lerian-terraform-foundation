@@ -57,6 +57,11 @@ output "secret_name" {
   )
 }
 
+output "configuration_id" {
+  description = "ID of the aws_mq_configuration carrying the RabbitMQ 4.x resource limits. Null when none is created: shared mode, a 3.x engine, or an empty resource_limits."
+  value       = one(aws_mq_configuration.main[*].id)
+}
+
 output "identifier" {
   description = "AmazonMQ broker id (b-xxxxxxxx). In shared mode this is the id of the resolved shared broker, not null."
   value = (

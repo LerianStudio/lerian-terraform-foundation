@@ -90,6 +90,10 @@ locals {
   # the 4.x rule below stays out of the way and AWS reports the bad version.
   engine_major_version = try(tonumber(split(".", var.engine_version)[0]), 0)
 
+  # RabbitMQ 4 sets resource limits only through a broker configuration; a 3.x
+  # broker would reject the 4.x keys, so none is created for it.
+  create_configuration = local.create && local.engine_major_version >= 4 && length(var.resource_limits) > 0
+
   host_instance_type_supported = anytrue([
     for family in local.supported_instance_families :
     startswith(var.host_instance_type, family)
@@ -372,6 +376,54 @@ check "ingress_is_reachable" {
 }
 
 ################################################################################
+# Broker configuration (RabbitMQ 4.x resource limits)
+#
+# engine_type, engine_version and name are ForceNew on aws_mq_configuration
+# (verified in the hashicorp/aws provider source), so a 4.2 -> 4.3 bump replaces
+# it. create_before_destroy builds the new one first and the broker is switched
+# to it in the same UpdateBroker call as the engine change. This sequence is
+# untested against AWS and not documented by it; for a bump, resource_limits = {}
+# (engine change alone, map restored in a second apply) is the conservative
+# path. The engine version is part of the name so the two can coexist.
+#
+# skip_destroy = true: the old configuration is NEVER deleted by Terraform, only
+# dropped from state, and stays in AWS. With apply_immediately = false the
+# provider does not reboot the broker, so the old configuration is still the
+# broker's current one until the maintenance window, and DeleteConfiguration
+# answers 409 "Configuration ID is already in use" (from provider 6.56.0 on the
+# provider retries it for one minute, then the apply fails and leaves a deposed
+# object in state; earlier versions fail at once). Not deleting avoids that, and
+# also means terraform destroy leaves the configurations in AWS. Remove retired
+# configurations by hand when no broker uses them.
+#
+# A change to data creates a new revision in place. The broker block below tracks
+# latest_revision; AWS applies it on a reboot, which the provider performs when
+# apply_immediately = true.
+################################################################################
+
+resource "aws_mq_configuration" "main" {
+  count = local.create_configuration ? 1 : 0
+
+  name           = "${local.broker_name}-${var.engine_version}"
+  description    = "Resource limits for ${local.broker_name}"
+  engine_type    = "RabbitMQ"
+  engine_version = var.engine_version
+
+  data = join("\n", concat(
+    [for k in sort(keys(var.resource_limits)) : "${k} = ${format("%d", var.resource_limits[k])}"],
+    [""],
+  ))
+
+  tags = module.naming.tags
+
+  skip_destroy = true
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+################################################################################
 # Broker
 ################################################################################
 
@@ -388,6 +440,14 @@ resource "aws_mq_broker" "main" {
   subnet_ids                 = local.subnet_ids
   security_groups            = [aws_security_group.mq[0].id]
   apply_immediately          = var.apply_immediately
+
+  dynamic "configuration" {
+    for_each = aws_mq_configuration.main
+    content {
+      id       = configuration.value.id
+      revision = configuration.value.latest_revision
+    }
+  }
 
   user {
     username = var.mq_admin_user

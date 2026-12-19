@@ -74,6 +74,27 @@ host_instance_type       = "mq.m7g.medium"
 engine_version           = "4.3"
 mq_admin_user            = "rabbitmqadmin"
 
+# RabbitMQ 4.x caps a message at 512 KiB (524288) by default; 3.13 accepted 128
+# MiB. 134217728 (128 MiB) is both the 3.13 behaviour and the AWS maximum. Products
+# need it: Pix DICT reconciliation buckets, Reporter filters and Midaz transaction
+# events can exceed 512 KiB. Setting this map replaces the default: keep
+# max_message_size = 134217728 in it when you add other keys (connection_max,
+# vhost_max, ...); { connection_max = 2000 } alone loses the 128 MiB.
+# A 3.13 broker never gets a configuration, so the default is harmless there.
+# Use {} only in three cases (precautions: none is a documented AWS rule, none has
+# been run against AWS): the apply that moves engine_version from 3.13 to 4.2,
+# the apply that moves it from 4.2 to 4.3, and a first apply on a broker already
+# on 4.x that you want to run apart from attaching the configuration. Restore the
+# map in the next apply, once the broker reports the new version (module
+# UPGRADE-GUIDE steps 3 to 5).
+# Changing the map, and the first apply against a broker already on 4.x, reboots
+# the broker when apply_immediately = true (every dev example), or waits for the
+# maintenance window when false (stg, prd).
+# Ignored in mode = "shared": products/shared-resources/rabbitmq sets those limits.
+resource_limits = {
+  max_message_size = 134217728
+}
+
 auto_minor_version_upgrade = true
 apply_immediately          = true
 enable_general_logs        = true

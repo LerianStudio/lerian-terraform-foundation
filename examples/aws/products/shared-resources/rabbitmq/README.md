@@ -23,10 +23,39 @@ New brokers start on RabbitMQ **4.3**. 4.x changes some client-visible behaviour
 (quorum is the default queue type, non-durable non-exclusive queues and global
 QoS are rejected, per-queue CloudWatch metrics are gone); the detail is in
 [`_modules/rabbitmq-amazonmq`](../../../_modules/rabbitmq-amazonmq) and its
-`docs/UPGRADE-GUIDE.md`. An environment that already has a broker keeps its
+`docs/UPGRADE-GUIDE.md`. An environment whose broker still runs 3.13 keeps its
 own `envs/<env>.tfvars`, which must pin `engine_version = "3.13"` and its
 `host_instance_type` explicitly: AWS rejects a direct 3.13 to 4.3 upgrade (the
-path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`).
+path is 3.13 to 4.2 to 4.3, after the move to `mq.m7g.*`). A broker already on
+4.x must pin its current version (for example `"4.2"`) until you choose to move
+it, and must never be pinned back to 3.13: AWS rejects downgrades.
+
+**Resource limits.** RabbitMQ 4.x caps a message at 512 KiB by default (3.13
+accepted 128 MiB, 134217728 bytes) and sets its other limits through a broker
+configuration. The `resource_limits` variable, passed to the module, renders
+that configuration; the default raises `max_message_size` to 134217728 (128 MiB,
+the AWS maximum), which keeps the 3.13 behaviour. The map you set replaces the
+default instead of merging with it: a map with only `connection_max` loses the
+128 MiB message size, so keep `max_message_size = 134217728` in the map next to
+`connection_max`, `vhost_max` or any other key the module documents. Consumer
+roots in `mode = "shared"` ignore their own `resource_limits`; this root is
+where the shared broker's limits are set. A change is applied by a broker
+reboot, which the provider performs when `apply_immediately = true`; with
+`apply_immediately = false` (the stg and prd examples) it waits for the
+maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
+never gets a configuration, so the default is harmless while the broker is on
+3.13 and nothing needs changing. Use `resource_limits = {}` only in three cases. None is a documented AWS
+rule and none has been run against AWS, so treat them as precautions: the apply
+that moves `engine_version` from 3.13 to 4.2, the apply that moves it from 4.2
+to 4.3, and a first apply on a broker already on 4.x that you want to run apart
+from attaching the configuration. Restore the map in the next apply, once the
+broker reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3
+to 5). On a broker already on 4.x, the first
+apply attaches the module configuration and reboots the broker when
+`apply_immediately = true`, replacing any configuration attached outside
+Terraform: copy those limits into `resource_limits` first. On a 4.2 to 4.3 bump
+the old configuration stays in AWS (`skip_destroy`); delete it by hand when no
+broker uses it.
 
 A shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) reaches the 4.x
 default limits soonest: 100 connections and 10 vhosts. See the default limits in
@@ -103,13 +132,14 @@ on the broker itself, outside Terraform — and on a shared broker, a vhost per
 product is the sane isolation boundary. That boundary has a ceiling on 4.x: the
 shared dev broker (`SINGLE_INSTANCE` on `mq.m7g.medium`) defaults to 10 vhosts
 (the default `/` included) and 100 connections, so a vhost per product caps how
-many products one shared dev broker can hold. On `mq.m7g.medium` a configuration
-revision cannot lift that cap, because AWS sets the maximum for vhosts at 10 on
-that size (300 connections at most). Move the broker to a larger size to go beyond it:
-`mq.m7g.large` `SINGLE_INSTANCE` defaults to 50 vhosts and 1,500 connections,
-and a configuration revision can raise vhosts further, up to 1,500 on that size
-(this module does not manage configurations; see "Resource Limit Configuration"
-in the AmazonMQ developer guide).
+many products one shared dev broker can hold. On `mq.m7g.medium`, `resource_limits.vhost_max` cannot go above 10 (AWS sets
+the maximum for vhosts at 10 on that size, and 300 connections at most). Move the
+broker to a larger size to go beyond it: `mq.m7g.large` `SINGLE_INSTANCE`
+defaults to 50 vhosts and 1,500 connections, and `resource_limits` can raise
+vhosts further, up to 1,500 on that size: set
+`resource_limits = { vhost_max = N, max_message_size = 134217728 }` on this root;
+the module renders it into an `aws_mq_configuration` and AWS applies it on a
+broker reboot.
 
 ---
 
