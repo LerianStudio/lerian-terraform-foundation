@@ -14,9 +14,13 @@ locals {
   )
 }
 
+# Azure archived terraform-azurerm-network and the registry no longer serves
+# "Azure/network/azurerm" (404), so `terraform init` fails on the registry
+# source. The archived repository still holds the release tags: 5.3.0 is the
+# last 5.x, the same code "~> 5.0" resolved to. Same module address, so an
+# existing state only needs `terraform init` again, not a move.
 module "vnet" {
-  source       = "Azure/network/azurerm"
-  version      = "~> 5.0"
+  source       = "git::https://github.com/Azure/terraform-azurerm-network.git?ref=5.3.0"
   use_for_each = true
 
   resource_group_name = data.azurerm_resource_group.network.name
