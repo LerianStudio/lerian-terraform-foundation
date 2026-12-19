@@ -198,23 +198,41 @@ resource_limits = {
   at the maintenance window reboot when `false`. It **replaces** any
   configuration attached outside Terraform, so keys set there (for example a
   `connection_max` raised in the console) are lost. Read that configuration
-  first (`aws mq describe-configuration-revision`, `Data` is base64). If it holds
-  only the limit keys above, copy them into `resource_limits` and run the apply
-  in a window. If it holds anything else, such as `consumer_timeout`,
-  `heartbeat` or OAuth 2.0, LDAP or mTLS settings, keep `resource_limits = {}` on
-  that broker and set `max_message_size` in its own configuration: the module
+  first: `describe-broker` gives its id and revision under
+  `Configurations.Current`, and `aws mq describe-configuration-revision` returns
+  the content (`Data` is base64). If it holds only the limit keys above, copy
+  them into `resource_limits` and run the apply in a window. If it holds
+  anything else, it is an **externally configured broker** (3.13 or 4.x,
+  configuration attached outside Terraform): any key other than the limit keys,
+  such as `consumer_timeout` at another value, `heartbeat` or OAuth 2.0, LDAP or
+  mTLS settings. Keys at their AWS default values do not count: a configuration
+  whose only keys are `secure.management.http.headers.enabled = true` and
+  `consumer_timeout = 1800000` (the AWS defaults, and what the revision AWS
+  generates for a broker created without one is expected to hold) is not
+  external. The module configuration leaves both keys out, so the same defaults
+  apply after it is attached (inferred, untested against AWS).
+  Check this before the first apply, and before step 1 of an in-place upgrade on
+  3.13. Keep `resource_limits = {}` on an external broker permanently and set
+  `max_message_size` in its own configuration with the AWS CLI: the module
   cannot render those keys and attaching its configuration would drop them.
+  Never restore the map on such a broker. The procedure, including the publisher
+  gate (its own configuration id and revision as `Configurations.Current`, no
+  `Pending`), is in `docs/UPGRADE-GUIDE.md` under "Externally configured
+  brokers: the path outside Terraform".
 - **When to use `{}`.** A 3.13 broker never gets a configuration (the module
   skips it below 4.x), so while the broker is on 3.13 the default is harmless and
-  nothing needs changing. Use `resource_limits = {}` only in three cases. None is
-  a documented AWS rule and none has been run against AWS, so treat them as
-  precautions: the apply that moves `engine_version` from 3.13 to 4.2, the apply
+  nothing needs changing. Use `resource_limits = {}` in three temporary cases.
+  None is a documented AWS rule and none has been run against AWS, so treat them
+  as precautions: the apply that moves `engine_version` from 3.13 to 4.2, the apply
   that moves it from 4.2 to 4.3, and a first apply on a broker already on 4.x that
   you want to run apart from attaching the configuration. Without `{}` the engine
   change and the configuration change go in the same `UpdateBroker` call. With
   `{}` the broker block keeps the configuration it already has (it is optional
-  and computed), so the engine change goes alone. Restore the map in the next
-  apply, once the broker reports the new version. See `docs/UPGRADE-GUIDE.md`.
+  and computed), so the engine change carries the broker's current configuration
+  unchanged. On a module-managed broker, restore the map in the next apply, once
+  the broker reports the new version. See `docs/UPGRADE-GUIDE.md`. The fourth
+  case is permanent: an externally configured broker keeps `{}` for good, and
+  the restore rule does not apply to it.
 
 ## Fixes applied during the migration
 
@@ -361,7 +379,7 @@ Every resolved source gets one rule per port in the `ingress_ports` output —
 | `engine_type` | string | `"RabbitMQ"` | The preconditions assume RabbitMQ. |
 | `engine_version` | string | `"4.3"` | RabbitMQ version as major.minor. 4.x requires an `mq.m7g.*` instance type (precondition-enforced). Existing 3.13 brokers must pin `"3.13"`. |
 | `host_instance_type` | string | `"mq.m7g.large"` | RabbitMQ 4.x runs only on `mq.m7g.*`; `mq.m5.*` is accepted only for a broker pinned to 3.13. Both work in both modes. Smallest is `mq.m7g.medium`. Precondition-enforced. |
-| `resource_limits` | map(number) | `{ max_message_size = 134217728 }` | RabbitMQ 4.x resource limits, applied through an `aws_mq_configuration` (engine major >= 4 only). Default keeps the 3.13 128 MiB message size over the 4.x default of 512 KiB. A map you set replaces the default. `{}` creates no configuration; use it only in the three cases under "Resource limits" (the 3.13 to 4.2 apply, step 5a of the 4.2 to 4.3 upgrade, and a first apply on a broker already on 4.x that you want to run apart from attaching the configuration). A change needs a broker reboot (done by the provider when `apply_immediately = true`). See "Resource limits". |
+| `resource_limits` | map(number) | `{ max_message_size = 134217728 }` | RabbitMQ 4.x resource limits, applied through an `aws_mq_configuration` (engine major >= 4 only). Default keeps the 3.13 128 MiB message size over the 4.x default of 512 KiB. A map you set replaces the default. `{}` creates no configuration; use it in the three temporary cases under "Resource limits" (the 3.13 to 4.2 apply, step 5a of the 4.2 to 4.3 upgrade, and a first apply on a broker already on 4.x that you want to run apart from attaching the configuration; restore the map afterwards) and permanently for an externally configured broker, whose configuration holds keys the module cannot render (the map is never restored there). A change needs a broker reboot (done by the provider when `apply_immediately = true`). See "Resource limits". |
 | `publicly_accessible` | bool | `false` | Public access to the broker. |
 | `auto_minor_version_upgrade` | bool | `true` | Automatic patch upgrades in the maintenance window. Must stay `true`: AWS requires it for RabbitMQ 3.13 and later. |
 | `apply_immediately` | bool | `true` | Skip the maintenance window. |

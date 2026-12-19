@@ -41,13 +41,59 @@ read the whole configuration the broker uses now: `aws mq describe-broker`
 gives its id and revision under `Configurations.Current`, and
 `aws mq describe-configuration-revision` returns its content base64-encoded in
 `Data`. The module renders only the eight `resource_limits` keys. If the current
-configuration holds only those limits, copy them into `resource_limits`, and run
+configuration holds only those limits (AWS's generated defaults described in
+the check below do not count), copy the limits into `resource_limits`, and run
 the apply in a window, or set `resource_limits = {}` for that first apply and
 attach the configuration in a separate one (see "When `{}` is used" under step 5).
-If it holds anything else, such as `consumer_timeout`, `heartbeat` or OAuth 2.0,
-LDAP or mTLS settings, keep `resource_limits = {}` on that broker for good:
-attaching the module configuration would drop those keys at the next reboot.
-Set `max_message_size` in the configuration it already has instead.
+If it holds anything else, it is an externally configured broker (see the
+check below): keep `resource_limits = {}` on it for good, because attaching the
+module configuration would drop those keys at the next reboot, and set
+`max_message_size` through its own configuration as described under
+"Externally configured brokers: the path outside Terraform" below.
+
+**Check for an externally configured broker before step 1.** An externally
+configured broker is any broker, on 3.13 or 4.x, whose current configuration was
+attached outside Terraform and holds keys the module cannot render (the module
+renders only the eight `resource_limits` keys): `consumer_timeout` at another
+value, `heartbeat`, OAuth 2.0, LDAP or mTLS settings, `aws.arns.*` and similar.
+AWS creates a first configuration revision for a broker created without one,
+so read the current one on each broker, 3.13 included, before step 1 and before
+a first apply on a 4.x broker. `Data` comes back base64-encoded;
+`base64 --decode` works on Linux and macOS:
+
+```bash
+aws mq describe-broker --broker-id <id> \
+  --query '{Current:Configurations.Current,Pending:Configurations.Pending}'
+aws mq describe-configuration-revision --configuration-id <cfg-id> \
+  --configuration-revision <cfg-rev> --query Data --output text | base64 --decode
+```
+
+Keys at their AWS default values do not count. AWS's configurable-values page
+lists `consumer_timeout` (1800000 ms) and
+`secure.management.http.headers.enabled` (`true`) among the defaults, and the
+revision AWS generates for a broker created without a configuration is
+expected to hold just those two lines plus comments (AWS does not document its
+content):
+
+```text
+secure.management.http.headers.enabled = true
+consumer_timeout = 1800000
+```
+
+A configuration whose only keys are those two, at exactly those values, is not
+external: the module configuration leaves both keys out, so the same AWS
+defaults apply after step 4 or 5b (inferred, untested against AWS). That covers
+a broker deployed from this repo before the module attached a configuration.
+Any other key, or either key at a different value, makes the broker external.
+
+If the content is external, set `resource_limits = {}` in its env tfvars now,
+even while it still runs 3.13, and leave it there permanently: the module then
+never creates or attaches a configuration for this broker. Steps 1, 2, 3 and 5a
+apply to it unchanged. Step 4, step 5b, every "restore the map" instruction and
+every resume gate that names the module configuration do not: use the path under
+"Externally configured brokers: the path outside Terraform" after step 5. AWS
+takes one configuration per broker, so a module configuration can never be added
+next to an external one; it would replace it.
 
 **Do not just change `engine_version`.** The order is below, and each step is
 its own `terraform apply`, so you can confirm the broker is healthy in between.
@@ -129,18 +175,25 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    AWS does not document that combination and it has not been run against AWS;
    `{}` is a precaution, not a documented AWS rule, and it keeps the upgrade
    (its own outage) free of a configuration change. AmazonMQ supports in-place
-   upgrades from 3.13 to 4.2 only.
+   upgrades from 3.13 to 4.2 only. An externally configured broker already has
+   `{}` from the check above.
 
-   **Run steps 3 and 4 in one planned window, with publishers stopped.** From
-   the moment the broker runs 4.2 until the step 4 configuration is current, it
-   enforces the 4.x default limits, 524288-byte messages among them. A larger
-   publish gets `406 PRECONDITION_FAILED`, and a publisher that does not use
-   confirms loses it without noticing. In stg and prd set
+   **Run steps 3 and 4 in one planned window, with publishers stopped.** (For an
+   externally configured broker, run step 3 and the path outside Terraform
+   instead of step 4, in one window.) From the moment the broker runs 4.2 until
+   the step 4 configuration is current, it enforces the 4.x default limits,
+   524288-byte messages among them. A larger publish gets
+   `406 PRECONDITION_FAILED`, and a publisher that does not use confirms loses
+   it without noticing. In stg and prd set
    `apply_immediately = true` for both applies; with `false` the upgrade runs
    unattended at the maintenance window and the broker can sit on the defaults
    for hours before anyone runs step 4. Stop the publishers before the step 3
    apply and resume them only when the `describe-broker` check below shows the
-   step 4 configuration as `currentConfig` with no `pendingConfig`.
+   step 4 configuration as `currentConfig` with no `pendingConfig`. For an
+   externally configured broker the gate is its own configuration: the id and
+   revision you associated in the path outside Terraform, as `currentConfig`
+   with no `pendingConfig`. The module's `<broker>-4.2` configuration does not
+   exist for it and can never satisfy the gate.
 
    If the eligibility check finds classic queues or Khepri, AWS puts the broker
    in `CRITICAL_ACTION_REQUIRED` with `RABBITMQ_BROKER_NOT_UPGRADEABLE_TO_V4`,
@@ -160,15 +213,16 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    stays in `CRITICAL_ACTION_REQUIRED`. With `false` (the stg/prd examples) the
    apply succeeds and the check runs at the maintenance window.
    Source: `troubleshooting-action-required-codes-rabbitmq-not-upgradeable-to-v4.html`.
-4. **Restore `resource_limits`.** Once `describe-broker` reports
-   `EngineVersion` 4.2 with no pending values, remove the override (the module
-   default raises `max_message_size` to 128 MiB, the 3.13 behaviour; add the
-   other limits your workload needs) and apply. This creates the configuration
-   and attaches it; AWS applies it on a reboot, which the provider performs when
-   `apply_immediately = true`. After the upgrade the broker is on the 4.x default
-   limits (512 KiB messages among them) until this step lands, which is why the
-   publishers stay stopped from step 3 until then. With
-   `apply_immediately = false` (stg and prd examples) the new configuration
+4. **Restore `resource_limits` (module-managed brokers only; an externally
+   configured broker keeps `{}` and uses the path below instead).** Once
+   `describe-broker` reports `EngineVersion` 4.2 with no pending values, remove
+   the override (the module default raises `max_message_size` to 128 MiB, the
+   3.13 behaviour; add the other limits your workload needs) and apply. This
+   creates the configuration and attaches it; AWS applies it on a reboot, which
+   the provider performs when `apply_immediately = true`. After the upgrade the
+   broker is on the 4.x default limits (512 KiB messages among them) until this
+   step lands, which is why the publishers stay stopped from step 3 until then.
+   With `apply_immediately = false` (stg and prd examples) the new configuration
    waits for the maintenance window reboot, so in stg and prd set
    `apply_immediately = true` (or reboot the broker manually) for this apply, in
    the same window as step 3; the check below must show the configuration
@@ -176,30 +230,39 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
 5. **4.2 to 4.3, in two applies.** 4.3 can only be reached from 4.2.
    - **5a.** Set `engine_version = "4.3"` **and `resource_limits = {}`** and
      apply. The module drops the 4.2 configuration from state (it is kept in AWS,
-     see below) and sends the engine change alone; the broker block is optional
-     and computed, so the broker keeps the configuration it has. Wait for
-     `describe-broker` to show 4.3 with no pending values.
-   - **5b.** Restore `resource_limits` and apply. The module creates the
-     `<broker>-4.3` configuration (its engine version cannot change in place, so
-     a 4.3 configuration is always a new object) and attaches it; AWS applies it
-     on a reboot, as in step 4.
+     see below) and sends the engine change with the broker's current
+     configuration unchanged (see the note under the path outside Terraform);
+     the broker block is optional and computed, so the broker keeps the
+     configuration it has. Wait for `describe-broker` to show 4.3 with no
+     pending values.
+   - **5b.** (Module-managed brokers only.) Restore `resource_limits` and apply.
+     The module creates the `<broker>-4.3` configuration (its engine version
+     cannot change in place, so a 4.3 configuration is always a new object) and
+     attaches it; AWS applies it on a reboot, as in step 4. An externally
+     configured broker skips 5b and does the equivalent outside Terraform, with
+     a new configuration for 4.3.
 
    Run 5a and 5b in one planned window too, with `apply_immediately = true` and
    the publishers stopped until the check shows the `<broker>-4.3`
-   configuration current. This repo has not verified whether the 4.2
-   configuration stays in effect once the engine is on 4.3; if it does not, the
-   broker is on the 512 KiB default between the two applies, as after step 3.
+   configuration current. For an externally configured broker, run 5a and the
+   path outside Terraform in one window, and gate the publishers on its own
+   configuration being current, never on a `<broker>-4.3` configuration. This
+   repo has not verified whether the 4.2 configuration stays in effect once the
+   engine is on 4.3; if it does not, the broker is on the 512 KiB default
+   between the two applies, as after step 3.
 
    **This sequence is untested against AWS, and so is the single-apply
-   alternative.** Leaving the map set and changing only `engine_version`
+   alternative.** Both apply to module-managed brokers only: an externally
+   configured broker keeps `{}`, so it has no single-apply variant and nothing
+   to restore. Leaving the map set and changing only `engine_version`
    replaces the configuration (`create_before_destroy`) and switches the broker
    to the new one in the same `UpdateBroker` call as the engine change. AWS does
    not document that combination. Two applies are recommended because a failure
    then lands on the engine change alone, with nothing to unwind. If a single
    apply was run and failed after the new configuration was created, set
    `resource_limits = {}`, apply the engine change, confirm 4.3, then restore the
-   map in a second apply; if that reports a name clash, delete the unused
-   `<broker>-4.3` configuration by hand first.
+   map in a second apply (module-managed brokers); if that reports a name clash,
+   delete the unused `<broker>-4.3` configuration by hand first.
 
    The old configuration is **kept in AWS** (the module sets `skip_destroy`;
    Terraform never deletes it). With `apply_immediately = false` the broker would
@@ -207,22 +270,108 @@ its own `terraform apply`, so you can confirm the broker is healthy in between.
    delete a configuration in use. Delete the retired configuration by hand once
    no broker uses it.
 
-   **When `{}` is used.** Only in these cases, as precautions (none is a
+   **When `{}` is used.** In three temporary cases, as precautions (none is a
    documented AWS rule, none has been run against AWS): step 3 (3.13 to 4.2),
    step 5a (4.2 to 4.3), and a first apply on a broker already on 4.x that you
-   want to run apart from attaching the configuration. Restore the map in the
-   next apply every time.
+   want to run apart from attaching the configuration. For a module-managed
+   broker, restore the map in the next apply every time. The fourth case is
+   permanent: an externally configured broker keeps `{}` for good, the restore
+   rule does not apply to it, and its limits live in its own configuration (next
+   section).
+
+   **Externally configured brokers: the path outside Terraform.** The module
+   never manages this broker's configuration (`resource_limits = {}` for good).
+   Terraform still does the engine changes (steps 1, 3 and 5a); the limits go in
+   through the AWS CLI. Use it in place of steps 4 and 5b, in the same window as
+   the engine apply, with the publishers stopped. Nothing here has been run
+   against AWS.
+
+   1. Re-read `Configurations.Current` now (the check above), not the snapshot
+      taken before step 1, and save its content as `current.conf`; copy it to
+      `merged.conf`. In `merged.conf`, add `max_message_size = 134217728` and
+      any other limit key the workload needs, or update the line if the key is
+      already there (one line per key), and keep every other key. Limit
+      keys exist on 4.x only (AWS fixes the limits on 3.13 and offers no
+      override), so do this after the broker runs the 4.x engine. On 4.3,
+      `consumer_timeout` no longer applies to classic queues, only to quorum
+      queues.
+   2. Choose where the content goes. A configuration is created for one engine
+      version and cannot change it (`UpdateConfiguration` takes only `data` and
+      `description`). A new revision of the current configuration is the
+      smallest change, but whether AWS accepts 4.x limit keys in a revision of a
+      configuration created for 3.13 is unverified, and so is whether a
+      configuration created for 4.2 stays in effect on 4.3. The add-a-revision
+      option applies to the 4.2 round only (after step 3) and carries that
+      caveat. The 4.3 round (after step 5a) always creates a new 4.3
+      configuration, as the module does. When in doubt, create a new
+      configuration for the engine the broker runs now. `<engine-version>` is
+      `4.2` after step 3 and `4.3` after step 5a:
+
+      ```bash
+      aws mq create-configuration --engine-type RABBITMQ \
+        --engine-version <engine-version> \
+        --name <broker-name>-<engine-version>-external \
+        --query '{Id:Id,Revision:LatestRevision.Revision}'
+      aws mq update-configuration --configuration-id <new-cfg-id> \
+        --data "$(base64 < merged.conf | tr -d '\n')" \
+        --description "external keys + resource limits" \
+        --query '{Id:Id,Revision:LatestRevision.Revision,Warnings:Warnings}'
+      ```
+
+      `Warnings` must come back empty. `<new-rev>` below is the Revision that
+      `update-configuration` prints (the merged content). It is never the
+      Revision 1 that `create-configuration` prints: that one holds AWS's
+      generated defaults and would drop every external key at the reboot.
+      (`base64 --wrap=0`, used in the AWS
+      examples, is GNU only; the pipe above works on macOS too.) In the 4.2
+      round only, to add a revision instead, run just the second command with
+      the current configuration id (`<cfg-id>`); no new id exists on that
+      route.
+   3. Associate it and reboot. The association adds a pending change only; a
+      single-instance broker is offline during the reboot, a cluster reboots one
+      node at a time. The CLI reference writes the shorthand as
+      `Id=...,Revision=...`; the AWS Developer Guide example uses lowercase,
+      which was not tested here:
+
+      ```bash
+      aws mq update-broker --broker-id <id> \
+        --configuration Id=<new-cfg-id>,Revision=<new-rev>
+      aws mq reboot-broker --broker-id <id>
+      ```
+
+      On the add-a-revision route write `Id=<cfg-id>,Revision=<new-rev>`.
+
+   4. Gate: resume the publishers only when `describe-broker` shows this
+      configuration id and revision as `Configurations.Current` and
+      `Configurations.Pending` is empty, with the broker `RUNNING`, and the
+      content of that revision matches what you intended: decode it with
+      `describe-configuration-revision` (as in the check above) and diff it
+      against `merged.conf`. The id and revision alone do not prove the content.
+      The module's `<broker>-<version>` configuration is not part of this check.
+      Not run against AWS.
+
+   Keep `resource_limits = {}` in tfvars throughout; the broker's configuration
+   block is optional and computed, so the plan shows no configuration diff. At
+   the engine apply, the provider re-sends the broker's current configuration id
+   and revision with the engine change (inferred from the provider source, not
+   run here). Settle any pending configuration before an engine apply, or it is
+   overwritten by the current one. If the configuration carries
+   `aws.arns.assume_role_arn`, the identity running Terraform, and the one
+   running `aws mq update-broker`, need `iam:PassRole` on that role. Delete a
+   retired configuration with `aws mq delete-configuration` once no broker uses
+   it; AWS answers 409 while one still does.
 
 **Downtime.** During 3.13 to 4.2, "Amazon MQ blocks all external traffic to the
-broker during the upgrade.", and the downtime depends on queue depth, so drain queues first. The
-endpoint does not change and no endpoint or code change is needed, provided the
-workload fits the 4.x limits and client requirements listed under "Before 4.2"
-below. A single-instance broker is unavailable while it restarts on the new
-version. AmazonMQ has no managed blue-green; running a second broker yourself
-avoids the downtime but needs clients repointed. For 4.2 to 4.3 AWS states no specific downtime; the
-general engine-upgrade behaviour is that a single-instance broker is offline
-while it reboots and a cluster takes one node down at a time (inferred for this
-step, so test it in a lower environment).
+broker during the upgrade.", and the downtime depends on queue depth, so drain
+queues first. The endpoint does not change and no endpoint or code change is
+needed, provided the workload fits the 4.x limits and client requirements listed
+under "Before 4.2" below. A single-instance broker is unavailable while it
+restarts on the new version. AmazonMQ has no managed blue-green; running a
+second broker yourself avoids the downtime but needs clients repointed. For 4.2
+to 4.3 AWS states no specific downtime; the general engine-upgrade behaviour is
+that a single-instance broker is offline while it reboots and a cluster takes
+one node down at a time (inferred for this step, so test it in a lower
+environment).
 
 **`apply_immediately` decides when each step happens.** With `true` (the module
 default) the change starts when `terraform apply` runs, so run it when you are
@@ -237,11 +386,12 @@ aws mq describe-broker --broker-id <id> \
   --query '{type:HostInstanceType,pendingType:PendingHostInstanceType,version:EngineVersion,pendingVersion:PendingEngineVersion,currentConfig:Configurations.Current,pendingConfig:Configurations.Pending}'
 ```
 
-Every pending value (`pendingType`, `pendingVersion` and `pendingConfig`) must be
-empty and `type`/`version`/`currentConfig` must show the result of the previous
-step. A configuration change (step 4) also waits for a reboot when
-`apply_immediately = false`. Alternatively set `apply_immediately = true` in the env tfvars
-for the duration of the upgrade and run each apply inside a planned outage.
+Every pending value (`pendingType`, `pendingVersion` and `pendingConfig`) must
+be empty and `type`/`version`/`currentConfig` must show the result of the
+previous step. A configuration change (step 4) also waits for a reboot when
+`apply_immediately = false`. Alternatively set `apply_immediately = true` in the
+env tfvars for the duration of the upgrade and run each apply inside a planned
+outage.
 
 **Before 4.2** (the 3.13 to 4.2 step brings these):
 
@@ -249,7 +399,8 @@ for the duration of the upgrade and run each apply inside a planned outage.
   resource limits. A configuration that raises them can only be applied once the
   broker is on 4.x, and it needs another reboot to take effect, so if the
   workload exceeds the defaults, set them in `resource_limits` and apply right
-  after the 3.13 to 4.2 step (step 4 above).
+  after the 3.13 to 4.2 step (step 4 above); on an externally configured broker
+  put them in its own configuration instead (path outside Terraform, above).
 - Check the quorum queue redelivery limit of 20 (messages redelivered more often
   are dead-lettered or dropped).
 - Check client libraries: `amqplib` older than 0.10.7 or any client with
@@ -267,16 +418,18 @@ reaches end of life for RabbitMQ and AWS upgrades remaining `mq.m5` brokers to
 `mq.m7g` in a maintenance window. On 2027-06-15 3.13 reaches end of support: AWS
 upgrades single-instance brokers still on 3.13 to 4.2 in a maintenance window,
 but does **not** upgrade cluster brokers, and a cluster broker still on 3.13
-loses network access that day. Finish the path above before then. If AWS performs
-either upgrade before you do, update `host_instance_type` / `engine_version` in
-that env's tfvars to what the broker now reports before the next apply.
-Otherwise Terraform plans a revert that AWS rejects. On a 4.x broker the next
-apply also creates the `resource_limits` configuration and attaches it, and so
-reboots the broker when `apply_immediately = true`. Until that configuration is
-current the broker runs on the 4.x default limits, 512 KiB messages among them,
-so do not leave it for later. Run it in a window, or set
-`resource_limits = {}` for that apply and attach the configuration in a separate
-one (see "When `{}` is used" under step 5).
+loses network access that day. Finish the path above before then. If AWS
+performs either upgrade before you do, update `host_instance_type` /
+`engine_version` in that env's tfvars to what the broker now reports before the
+next apply. Otherwise Terraform plans a revert that AWS rejects. On a 4.x broker
+with the default `resource_limits`, the next apply also creates the module
+configuration and attaches it, and so reboots the broker when `apply_immediately
+= true`; an externally configured broker, which keeps `{}`, is not touched.
+Until that configuration is current the broker runs on the 4.x default limits,
+512 KiB messages among them, so do not leave it for later. Run it in a window,
+or set `resource_limits = {}` for that apply and attach the configuration in a
+separate one (see "When `{}` is used" under step 5). An externally configured
+broker gets its limits through the path outside Terraform instead.
 
 ---
 

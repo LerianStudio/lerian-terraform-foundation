@@ -39,6 +39,11 @@ mock_provider "aws" {
       }]
     }
   }
+  # latest_revision is set here and not on the broker's configuration block, so
+  # the broker's revision only matches it when the module passes it through.
+  mock_resource "aws_mq_configuration" {
+    defaults = { latest_revision = 7 }
+  }
   # The broker this module creates, with the same endpoint order.
   mock_resource "aws_mq_broker" {
     defaults = {

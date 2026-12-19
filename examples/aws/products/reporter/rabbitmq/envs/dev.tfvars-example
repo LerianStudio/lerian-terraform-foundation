@@ -83,12 +83,20 @@ mq_admin_user            = "rabbitmqadmin"
 # max_message_size = 134217728 in it when you add other keys (connection_max,
 # vhost_max, ...); { connection_max = 2000 } alone loses the 128 MiB.
 # A 3.13 broker never gets a configuration, so the default is harmless there.
-# Use {} only in three cases (precautions: none is a documented AWS rule, none has
-# been run against AWS): the apply that moves engine_version from 3.13 to 4.2,
-# the apply that moves it from 4.2 to 4.3, and a first apply on a broker already
-# on 4.x that you want to run apart from attaching the configuration. Restore the
-# map in the next apply, once the broker reports the new version (module
-# UPGRADE-GUIDE steps 3 to 5).
+# Use {} in three temporary cases (precautions: none is a documented AWS rule,
+# none has been run against AWS): the apply that moves engine_version from 3.13
+# to 4.2, the apply that moves it from 4.2 to 4.3, and a first apply on a broker
+# already on 4.x that you want to run apart from attaching the configuration. On
+# a module-managed broker, restore the map in the next apply, once the broker
+# reports the new version (module UPGRADE-GUIDE steps 3 to 5).
+# A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+# configuration attached outside Terraform with keys the module cannot render,
+# such as consumer_timeout at another value, heartbeat, OAuth 2.0, LDAP or
+# mTLS settings) keeps {} for good. A configuration holding only AWS's
+# generated defaults (secure.management.http.headers.enabled = true,
+# consumer_timeout = 1800000) is not external. The restore rule does not apply
+# to it; its limits go in its own configuration (module UPGRADE-GUIDE,
+# "Externally configured brokers").
 # Changing the map, and the first apply against a broker already on 4.x, reboots
 # the broker when apply_immediately = true (every dev example), or waits for the
 # maintenance window when false (stg, prd).

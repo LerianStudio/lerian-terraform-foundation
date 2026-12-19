@@ -147,21 +147,31 @@ broker reboot, which the provider performs when `apply_immediately = true`; with
 `apply_immediately = false` (the stg and prd examples) it waits for the
 maintenance window and `terraform plan` shows a diff until then. A 3.13 broker
 never gets a configuration, so the default is harmless while the broker is on
-3.13 and nothing needs changing. Use `resource_limits = {}` only in three cases. None is a documented AWS
-rule and none has been run against AWS, so treat them as precautions: the apply
-that moves `engine_version` from 3.13 to 4.2, the apply that moves it from 4.2
-to 4.3, and a first apply on a broker already on 4.x that you want to run apart
-from attaching the configuration. Restore the map in the next apply, once the
-broker reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3
-to 5). On a broker already on 4.x, the first
+3.13 and nothing needs changing. Use `resource_limits = {}` in three temporary
+cases. None is a documented AWS rule and none has been run against AWS, so treat
+them as precautions: the apply that moves `engine_version` from 3.13 to 4.2, the
+apply that moves it from 4.2 to 4.3, and a first apply on a broker already on
+4.x that you want to run apart from attaching the configuration. On a
+module-managed broker, restore the map in the next apply, once the broker
+reports the new version (see the module `docs/UPGRADE-GUIDE.md`, steps 3 to 5).
+A fourth case is permanent: an externally configured broker (3.13 or 4.x, its
+current configuration attached outside Terraform and holding keys the module
+cannot render, such as `consumer_timeout` at another value, `heartbeat`, OAuth
+2.0, LDAP or mTLS settings) keeps `{}` for good, and the restore rule does not
+apply to it. A configuration holding only AWS's generated defaults
+(`secure.management.http.headers.enabled = true`, `consumer_timeout = 1800000`)
+is not external. Read the broker's current configuration content
+(`describe-broker` `Configurations.Current`, then
+`describe-configuration-revision`) before the first apply and before step 1 of
+the in-place upgrade. Set `max_message_size` in the broker's own configuration
+once it runs 4.x (limit keys exist on 4.x only; guide section "Externally
+configured brokers: the path outside Terraform"). On a broker already on 4.x
+that is not externally configured (its configuration holds only limit keys and
+AWS's generated defaults), the first
 apply attaches the module configuration and reboots the broker when
-`apply_immediately = true`, replacing any configuration attached outside
-Terraform: copy its limits into `resource_limits` first, or keep `{}` if it
-also holds keys the module cannot carry (`consumer_timeout`, OAuth 2.0, LDAP or
-mTLS settings), which attaching the module configuration would drop. On a 4.2
-to 4.3 bump
-the old configuration stays in AWS (`skip_destroy`); delete it by hand when no
-broker uses it.
+`apply_immediately` is true, replacing that configuration: copy its limits into
+`resource_limits` first. On a 4.2 to 4.3 bump the old configuration stays in AWS
+(`skip_destroy`); delete it by hand when no broker uses it.
 
 ## Broker topology is not created by Terraform
 

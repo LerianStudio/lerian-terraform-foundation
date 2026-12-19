@@ -212,27 +212,39 @@ variable "resource_limits" {
     a broker reboot. With apply_immediately = true (the default) the hashicorp/aws
     provider reboots the broker as part of the same apply (UpdateBroker followed
     by RebootBroker, a brief outage); with false the revision waits for the next
-    maintenance window reboot. On a broker already on 4.x, the first apply
-    attaches the module configuration and so reboots it; it REPLACES any
-    configuration attached outside Terraform, so read that configuration first:
-    copy its limits into this map, and if it also holds keys this map cannot
-    carry (consumer_timeout, heartbeat, OAuth 2.0, LDAP or mTLS settings), keep
-    {} on that broker instead. Changing engine_version also replaces the
-    configuration (its engine_version is immutable): the new one is created and
-    the broker is switched to it, and the old one is kept in AWS (skip_destroy,
-    so terraform destroy leaves the configurations behind too), because with
-    apply_immediately = false the broker still uses it until the maintenance
-    window and AWS refuses to delete a configuration in use.
+    maintenance window reboot. On a broker already on 4.x that is not
+    externally configured (see below), the first apply attaches the module
+    configuration and so reboots it; it REPLACES the configuration the broker
+    has, so read that configuration first and copy its limits into this map.
+    Changing engine_version also replaces the configuration (its engine_version
+    is immutable): the new one is created and the broker is switched to it, and
+    the old one is kept in AWS (skip_destroy, so terraform destroy leaves the
+    configurations behind too), because with apply_immediately = false the
+    broker still uses it until the maintenance window and AWS refuses to delete
+    a configuration in use.
 
     A 3.13 broker never gets a configuration, so the default is harmless while
-    the broker is on 3.13. Use {} only in three cases (precautions: none is a
-    documented AWS rule, none has been run against AWS): the apply that moves
+    the broker is on 3.13. Use {} in three temporary cases (precautions: none is
+    a documented AWS rule, none has been run against AWS): the apply that moves
     engine_version from 3.13 to 4.2, the apply that moves it from 4.2 to 4.3, and
     a first apply on a broker already on 4.x that you want to run apart from
     attaching the configuration. Without {}, the engine change and the
-    configuration change would go in the same UpdateBroker call. Restore the map
-    in the next apply, once the broker reports the new version (see
-    docs/UPGRADE-GUIDE.md, steps 3 to 5).
+    configuration change would go in the same UpdateBroker call. On a
+    module-managed broker, restore the map in the next apply, once the broker
+    reports the new version (see docs/UPGRADE-GUIDE.md, steps 3 to 5).
+
+    A fourth case is permanent: an externally configured broker (3.13 or 4.x,
+    its current configuration attached outside Terraform and holding keys this
+    map cannot render, such as consumer_timeout at another value, heartbeat,
+    OAuth 2.0, LDAP or mTLS settings). Keep {} on it for good, never restore the
+    map, and set max_message_size in the broker's own configuration with the
+    AWS CLI. A configuration holding only AWS's generated defaults
+    (secure.management.http.headers.enabled = true, consumer_timeout = 1800000)
+    is not external. Read the broker's current configuration content
+    (describe-broker Configurations.Current, then describe-configuration-revision)
+    before the first apply and before step 1 of the in-place upgrade. See
+    docs/UPGRADE-GUIDE.md, "Externally configured brokers: the path outside
+    Terraform".
   EOT
   type        = map(number)
   default     = { max_message_size = 134217728 }

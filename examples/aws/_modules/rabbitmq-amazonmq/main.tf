@@ -384,7 +384,8 @@ check "ingress_is_reachable" {
 # to it in the same UpdateBroker call as the engine change. This sequence is
 # untested against AWS and not documented by it; for a bump, resource_limits = {}
 # (engine change alone, map restored in a second apply) is the conservative
-# path. The engine version is part of the name so the two can coexist.
+# path for a module-managed broker (an externally configured broker keeps {}).
+# The engine version is part of the name so the two can coexist.
 #
 # skip_destroy = true: the old configuration is NEVER deleted by Terraform, only
 # dropped from state, and stays in AWS. With apply_immediately = false the
