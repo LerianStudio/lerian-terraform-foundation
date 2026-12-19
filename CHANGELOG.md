@@ -1,5 +1,21 @@
 # Lerian-terraform-foundation Changelog
 
+## [2.0.0](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v2.0.0)
+
+⚠️ Breaking changes / action required:
+- Environments with a RabbitMQ `3.13` broker whose tfvars do not set `engine_version` now plan an upgrade to `4.3`, which AWS rejects. Direct module callers that do not set `host_instance_type` move from `mq.m5.large` to `mq.m7g.large`, which reboots the broker and shrinks a cluster node's disk from 200 GB to 15 GB. Before applying, pin `engine_version = "3.13"` and your current `host_instance_type` in `envs/<env>.tfvars`, then follow the UPGRADE-GUIDE. (#115, @bedatty)
+
+🔄 Behavior changes:
+- New AmazonMQ RabbitMQ brokers created from the AWS examples now default to RabbitMQ `4.3` on Graviton (`mq.m7g.*`). The stg/prd examples and the module default use `mq.m7g.large`, and dev stays on `mq.m7g.medium`. (#115, @bedatty)
+- The module now fails at plan time when an engine of major version `4` or higher is paired with a non-`mq.m7g` instance type, instead of letting AmazonMQ reject the broker at creation. `3.13` on `mq.m5` still plans. (#115, @bedatty)
+
+🛠️ Fixes:
+- `terraform init` in `examples/azure/network` works again. The archived Azure network module, which the registry now answers with a 404, is sourced from its `5.3.0` GitHub tag with the same module code and address, so existing state only needs `terraform init` re-run. (#116, @bedatty)
+
+[Compare changes](https://github.com/LerianStudio/lerian-terraform-foundation/compare/v1.16.3...v2.0.0)
+
+---
+
 ## [1.16.3](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v1.16.3)
 
 ✨ Features:
