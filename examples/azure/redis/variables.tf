@@ -68,16 +68,10 @@ variable "maxmemory_delta" {
   default     = 50
 }
 
-variable "maxmemory_policy" {
-  description = "How Redis will select what to remove when maxmemory is reached"
-  type        = string
-  default     = "allkeys-lru"
-}
-
 variable "shard_count" {
-  description = "Number of shards for Redis Cluster (only Premium)"
+  description = "0 disables clustering, which the default Midaz engine requires; 1 is still a cluster"
   type        = number
-  default     = 2
+  default     = 0
   validation {
     condition     = var.shard_count >= 0
     error_message = "shard_count must be zero or more."
