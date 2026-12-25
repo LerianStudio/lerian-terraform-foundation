@@ -68,9 +68,9 @@ jobs:
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
       with:
-        # The opt-in capacity suite needs state_key, and gcp/cloud-sql write-only
-        # attributes; both require Terraform >=1.11.
-        terraform_version: ">=1.11.0 <2.0.0"
+        # The DocumentDB stacks need lifecycle destroy = false, which a replace
+        # respects only from Terraform 1.16.3 on.
+        terraform_version: ">=1.16.3 <2.0.0"
         terraform_wrapper: false
 
     # Install TFLint for Terraform linting
@@ -117,6 +117,9 @@ jobs:
 
     - name: Test rendered plans (mocked providers)
       run: python3 scripts/test-cost-tags.py
+
+    - name: Test that a DocumentDB destroy keeps the KMS key (stubbed AWS)
+      run: python3 scripts/test-docdb-key-destroy.py
 
     # RabbitMQ resource_limits suite (mocked providers, needs Terraform >=1.7).
     # It lives outside the default tests/ dir so the root keeps its Terraform
