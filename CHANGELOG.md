@@ -1,5 +1,24 @@
 # Lerian-terraform-foundation Changelog
 
+## [2.0.1](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v2.0.1)
+
+✨ Features:
+
+- The GCP example stack has a new `durable_writes` variable. When set to `true`, it renders `noeviction` and writes every change to disk before answering (AOF, `append_fsync = ALWAYS`). It defaults to `false`, and the example sets it to `true` for a new instance. (#120, @fredcamaral)
+
+🛠️ Fixes:
+
+- The shared AWS cache group and the Azure cache no longer evict keys, since both now use `noeviction`. Previously the AWS group evicted keys when full (`volatile-lru`, the engine default) and the Azure cache evicted any key, which could drop balances not yet in PostgreSQL, idempotency keys and open fee debts. (#120, @fredcamaral)
+- The Azure `shard_count` keeps its default of 2, but the example now uses `0` (no cluster) for a new cache, because the default Midaz engine refuses cluster mode. The Azure README now says not to use this stack for Midaz, because the service runs Redis 6.0, is closed to new customers and is retired in 2028. The READMEs also state what these settings do not cover, for example that ElastiCache without cluster mode cannot write each change to disk. (#120, @fredcamaral)
+
+🧰 Maintenance:
+
+- The `release` job in `ci.yml` now resolves its runner through org variables as `vars.RELEASE_RUNNERS || vars.FALLBACK_RUNNERS`, so it never runs on a Blacksmith runner, and a new `runner-labels.yml` workflow enables the runner-labels lint. (#117, @fredcamaral)
+
+[Compare changes](https://github.com/LerianStudio/lerian-terraform-foundation/compare/v2.0.0...v2.0.1)
+
+---
+
 ## [2.0.0](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v2.0.0)
 
 ⚠️ Breaking changes / action required:
