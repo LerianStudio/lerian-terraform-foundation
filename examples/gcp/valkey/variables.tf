@@ -66,10 +66,10 @@ variable "authorization_mode" {
   default     = "IAM_AUTH"
 }
 
-variable "snapshot_period_seconds" {
-  description = "The period between snapshots in seconds (default: 12 hours)"
-  type        = number
-  default     = 43200
+variable "durable_writes" {
+  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. For a new instance only: on an existing one the API refuses the two changes in one request"
+  type        = bool
+  default     = false
 }
 
 variable "mode" {

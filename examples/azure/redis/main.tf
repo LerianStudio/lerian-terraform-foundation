@@ -29,7 +29,8 @@ resource "azurerm_redis_cache" "example" {
   redis_configuration {
     maxmemory_reserved = var.maxmemory_reserved
     maxmemory_delta    = var.maxmemory_delta
-    maxmemory_policy   = var.maxmemory_policy
+    # Fixed: an eviction would drop ledger state, so a full cache refuses writes.
+    maxmemory_policy = "noeviction"
   }
 
   tags = var.tags

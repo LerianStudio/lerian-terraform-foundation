@@ -39,9 +39,29 @@ This directory contains Terraform examples for deploying Midaz infrastructure co
 - TLS support is planned and will be included in future Midaz releases
 
 ### Valkey (`valkey/`)
-- Manages secrets and configuration for Midaz components
-- Integrates with Google Secret Manager
-- Handles encryption keys and sensitive data
+Creates a Memorystore for Valkey instance with cluster mode disabled. Midaz needs
+`durable_writes = true`, which the example sets: `noeviction` and AOF `ALWAYS`. A
+full instance then refuses writes. The example has no replica: after an unexpected
+failure Google may promote a replica that missed confirmed writes. Without a
+replica, a node failure stops the ledger for minutes, and Google documents a data
+flush if the zone has an outage. Neither setting removes every loss.
+
+**Existing instance:** do not set `durable_writes` on it. The API changes one field
+per request and this provider version sends both, so the apply fails with `exactly 1
+update_mask field must be specified`. Before any apply of this stack, run `terraform
+plan` in `valkey/` with `-var-file=midaz.tfvars` and stop if the instance `must be
+replaced`: that deletes the balances, idempotency keys and fee debts that are only
+there. Stop too if the plan changes `engine_configs` or `persistence_config`: it
+undoes a setting made by hand. Do not run `deploy-legacy.sh`, which hides the plan.
+
+An existing instance still evicts keys when it is full, and a transaction resent
+after its idempotency key is gone can post twice. To turn eviction off without a
+restart, check the memory usage first, because a full instance then refuses writes:
+
+```bash
+gcloud memorystore instances update <instance> --project=<project> \
+  --location=<region> --update-engine-configs=maxmemory-policy=noeviction
+```
 
 **Important Notes:**
 - Midaz currently does not support Valkey in cluster mode - use `CLUSTER_DISABLED` mode

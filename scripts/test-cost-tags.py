@@ -14,9 +14,12 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_plan(relative, by_run=False):
+def test_plan(relative, by_run=False, test_directory=None):
+    command = ["terraform", f"-chdir={ROOT / relative}", "test", "-json", "-verbose"]
+    if test_directory:
+        command.append(f"-test-directory={test_directory}")
     result = subprocess.run(
-        ["terraform", f"-chdir={ROOT / relative}", "test", "-json", "-verbose"],
+        command,
         capture_output=True,
         text=True,
         check=False,
@@ -129,16 +132,38 @@ def check_eks_irsa(resources):
     print("EKS: five IRSA roles keep their exact names; cert-manager has one attachment")
 
 
-def check_midaz_valkey(plan):
+def check_valkey_noeviction(root, plan):
     # Midaz keeps balances in Valkey until they reach Postgres: eviction loses them.
     groups = [
         r for r in plan["resource_changes"]
         if r["type"] == "aws_elasticache_parameter_group"
     ]
-    assert len(groups) == 1, [r["address"] for r in groups]
+    assert len(groups) == 1, (root, [r["address"] for r in groups])
     params = groups[0]["change"]["after"]["parameter"]
-    assert {"name": "maxmemory-policy", "value": "noeviction"} in params, params
-    print("midaz valkey: parameter group renders maxmemory-policy = noeviction")
+    assert {"name": "maxmemory-policy", "value": "noeviction"} in params, (root, params)
+    print(f"{root}: parameter group renders maxmemory-policy = noeviction")
+
+
+def check_gcp_valkey(runs):
+    def instance(run):
+        instances = [
+            r for r in runs[run]["resource_changes"]
+            if r["type"] == "google_memorystore_instance"
+        ]
+        assert len(instances) == 1, (run, [r["address"] for r in instances])
+        after = instances[0]["change"]["after"]
+        return after.get("engine_configs") or {}, after["persistence_config"][0]
+
+    # Never evict, and write every change to disk before answering.
+    configs, persistence = instance("midaz_instance")
+    assert configs.get("maxmemory-policy") == "noeviction", configs
+    assert persistence.get("mode") == "AOF", persistence
+    assert persistence["aof_config"][0].get("append_fsync") == "ALWAYS", persistence
+    # Unset, the module sets neither, as before the variable existed.
+    configs, persistence = instance("durable_writes_unset")
+    assert not configs, configs
+    assert persistence.get("mode") == "RDB", persistence
+    print("gcp valkey: durable_writes renders noeviction and AOF ALWAYS; unset renders RDB")
 
 
 def check_product_console_documentdb(runs):
@@ -171,8 +196,16 @@ if __name__ == "__main__":
     # Capacity/adoption runs now share this root but use different group/tag
     # fixtures. Inspect only the cost-tag contract's explicitly named plan.
     check_eks(test_plan("examples/aws/infra-base/eks", by_run=True)["cost_tags"])
-    for plan in test_plan("examples/aws/products/midaz/valkey"):
-        check_midaz_valkey(plan)
+    for root, test_directory in (
+        ("examples/aws/products/midaz/valkey", None),
+        ("examples/aws/products/shared-resources/valkey", "plan-tests"),
+    ):
+        for plan in test_plan(root, test_directory=test_directory):
+            check_valkey_noeviction(root, plan)
+    check_gcp_valkey(
+        test_plan("examples/gcp/valkey", test_directory="plan-tests", by_run=True)
+    )
+    test_plan("examples/azure/redis", test_directory="plan-tests")
     check_product_console_documentdb(
         test_plan("examples/aws/products/product-console/documentdb", by_run=True)
     )

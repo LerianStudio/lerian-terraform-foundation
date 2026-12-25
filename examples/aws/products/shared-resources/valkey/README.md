@@ -70,6 +70,25 @@ combination that removing the private zone fixed.
 
 ---
 
+## Eviction is off
+
+`maxmemory-policy = noeviction` is fixed in `main.tf`: a full group refuses
+writes for every consumer instead of dropping keys. Alarm on
+`DatabaseMemoryUsagePercentage`.
+
+On an existing group the change takes effect at once, without a reboot: check
+`DatabaseMemoryUsagePercentage` and `Evictions` first. If the group is near its
+limit, do not resize it with this version of the stack, which turns eviction off
+before it resizes. Run `aws elasticache modify-replication-group
+--replication-group-id shared-<env>-valkey --cache-node-type <type>
+--apply-immediately`, wait until the group is `available`, set the same `node_type`
+in the tfvars, then apply.
+
+The group does not write each change to disk, so it does not meet the
+`appendfsync always` requirement of the default Midaz engine.
+
+---
+
 ## Ingress
 
 Two sources, both on by default:
