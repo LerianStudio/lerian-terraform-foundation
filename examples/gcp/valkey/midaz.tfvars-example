@@ -18,6 +18,7 @@ deletion_protection_enabled = false
 shard_count    = 1
 node_type      = "HIGHMEM_MEDIUM"
 engine_version = "VALKEY_8_0"
+durable_writes = true
 
 # Environment
 environment = "devops"

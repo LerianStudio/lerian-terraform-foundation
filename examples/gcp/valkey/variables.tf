@@ -66,6 +66,12 @@ variable "authorization_mode" {
   default     = "IAM_AUTH"
 }
 
+variable "durable_writes" {
+  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. On an existing instance, follow the two steps in the GCP README first"
+  type        = bool
+  default     = false
+}
+
 variable "mode" {
   description = "cluster or cluster-disabled. Possible values: CLUSTER, CLUSTER_DISABLED"
   type        = string

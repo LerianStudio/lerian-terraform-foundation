@@ -32,12 +32,11 @@ module "memorystore_valkey" {
 
   # Midaz keeps balances, idempotency claims and fee debts here before PostgreSQL
   # has them: never evict, and write every change to disk before answering.
-  engine_configs = {
-    "maxmemory-policy" = "noeviction"
-  }
+  engine_configs = var.durable_writes ? { "maxmemory-policy" = "noeviction" } : null
   persistence_config = {
-    mode       = "AOF"
-    aof_config = { append_fsync = "ALWAYS" }
+    mode       = var.durable_writes ? "AOF" : "RDB"
+    rdb_config = var.durable_writes ? null : {}
+    aof_config = var.durable_writes ? { append_fsync = "ALWAYS" } : null
   }
 
   # Labels

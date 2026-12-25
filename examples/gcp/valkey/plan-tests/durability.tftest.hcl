@@ -26,5 +26,6 @@ run "midaz_instance" {
     replica_count      = 0
     shard_count        = 1
     authorization_mode = "AUTH_DISABLED"
+    durable_writes     = true
   }
 }
