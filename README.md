@@ -313,7 +313,9 @@ created. Delete the PVCs whose volumes you do not keep. None of these is in Terr
 state, and `infra-base/vpc` cannot be destroyed while those load balancers exist.
 
 Destroy in reverse order: the product stacks, then `shared-resources`, then
-`infra-base/eks`, then `infra-base/vpc`. In each directory:
+`infra-base/eks`, then `infra-base/vpc`. A DocumentDB stack with `skip_final_snapshot = false`
+last applied with an earlier version of these templates must be applied once first, with `mode`
+unchanged: until then nothing keeps the key of its final snapshot. In each directory:
 
 ```bash
 terraform destroy -var-file=envs/dev.tfvars
@@ -352,16 +354,15 @@ unchanged, before you destroy or switch: the key then goes with the stack, and w
 every earlier snapshot that key encrypts.
 
 Do not destroy or switch a stack with `skip_final_snapshot = true`, the module default, while
-another cluster uses its key: a cluster restored or cloned from this one, or restored from its
-snapshots, stops when the key is scheduled for deletion. To keep that cluster, recover the key
-within 7 days, whatever the waiting period, and run `aws docdb start-db-cluster`. After 7 days
-it cannot be started again, and once the key is deleted its backups are lost too.
+you still need a snapshot its key encrypts, a manual one included, or while another cluster uses
+the key: a cluster restored or cloned from this one, or restored from its snapshots, stops when
+the key is scheduled for deletion.
 
-A stack last applied with an earlier version of these templates does not have this
-protection: apply it once, with `mode` and `skip_final_snapshot` unchanged, before you
-destroy it or switch it to `mode = "shared"`. If a key is already pending deletion,
-`aws kms cancel-key-deletion` and then `aws kms enable-key` recover it until the waiting
-period ends (10 days by default).
+If a key is already pending deletion, `aws kms cancel-key-deletion` and then `aws kms enable-key`
+recover it until the waiting period ends (10 days by default). Recover it within 7 days to start a
+stopped cluster again: `aws docdb start-db-cluster --db-cluster-identifier <cluster>`. After 7 days
+that cluster cannot be started, but while the key exists its backups can still be restored to a new
+cluster. Once the key is deleted, they are lost.
 
 `terraform destroy` on `bootstrap` fails on purpose: `prevent_destroy` guards the lock
 table and the bucket that holds the state of every other stack. Its
