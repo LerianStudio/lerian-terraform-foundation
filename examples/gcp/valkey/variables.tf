@@ -67,7 +67,7 @@ variable "authorization_mode" {
 }
 
 variable "durable_writes" {
-  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. On an existing instance, follow the two steps in the GCP README first"
+  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. For a new instance only: on an existing one the API refuses the two changes in one request"
   type        = bool
   default     = false
 }

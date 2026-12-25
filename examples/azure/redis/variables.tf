@@ -69,7 +69,7 @@ variable "maxmemory_delta" {
 }
 
 variable "shard_count" {
-  description = "0 disables clustering, which the default Midaz engine requires; 1 is still a cluster. Azure cannot undo clustering: an existing cache keeps the count it has"
+  description = "0 disables clustering, which the default Midaz engine requires; 1 is still a cluster. Azure cannot undo clustering: on an existing cache, set the count it has now"
   type        = number
   default     = 2
   validation {

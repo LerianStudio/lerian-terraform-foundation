@@ -46,18 +46,12 @@ failure Google may promote a replica that missed confirmed writes. Without a
 replica, a node failure stops the ledger for minutes, and Google documents a data
 flush if the zone has an outage. Neither setting removes every loss.
 
-**Existing instance:** nothing changes until you set `durable_writes = true`. The
-API changes one field per request and this provider version sends both, so setting
-it and applying fails with `exactly 1 update_mask field must be specified`. In a
-maintenance window:
-
-1. Check the memory usage and resize an instance that is near its limit: with
-   eviction off it starts to refuse ledger writes.
-2. Run `gcloud memorystore instances update <instance> --project=<project>
-   --location=<region> --update-engine-configs=maxmemory-policy=noeviction`.
-3. Set `durable_writes = true`, run `terraform plan` in `valkey/` with
-   `-var-file=midaz.tfvars`, check that only persistence changes, then apply.
-   `deploy-legacy.sh` hides the plan.
+**Existing instance:** do not set `durable_writes` on it. The API changes one field
+per request and this provider version sends both, so the apply fails with `exactly 1
+update_mask field must be specified`. Before any apply of this stack, run `terraform
+plan` in `valkey/` with `-var-file=midaz.tfvars` and stop if the instance `must be
+replaced`: that deletes the balances, idempotency keys and fee debts that are only
+there. Do not run `deploy-legacy.sh`, which hides the plan.
 
 **Important Notes:**
 - Midaz currently does not support Valkey in cluster mode - use `CLUSTER_DISABLED` mode

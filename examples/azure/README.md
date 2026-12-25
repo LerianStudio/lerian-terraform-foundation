@@ -66,8 +66,10 @@ the other directories by hand.
 
 **Existing cache:**
 
-- The next apply turns eviction off (`noeviction`). Check the memory usage first
-  and scale a cache that is near its limit: it starts to refuse writes when full.
+- The next apply turns eviction off (`noeviction`), and a full cache then refuses
+  writes. Check the memory usage first. Scale a cache that is near its limit in the
+  portal or the CLI, wait for it to finish, set the same `capacity` in
+  `midaz.tfvars`, and read the plan before you apply.
 - Keep `shard_count` at the count the cache has now. Azure cannot undo clustering,
   so the `0` of the example is for a new cache only.
 - Do not point a running ledger at another Valkey: the new one starts empty, and

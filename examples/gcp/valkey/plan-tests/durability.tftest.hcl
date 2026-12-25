@@ -9,6 +9,17 @@ mock_provider "google" {
 
 mock_provider "google-beta" {}
 
+variables {
+  project_id         = "test-project"
+  instance_name      = "midaz-valkey"
+  region             = "us-central1"
+  vpc_self_link      = "midaz-network"
+  subnet_name        = "midaz-network-subnet"
+  replica_count      = 0
+  shard_count        = 1
+  authorization_mode = "AUTH_DISABLED"
+}
+
 run "midaz_instance" {
   command = plan
 
@@ -18,14 +29,16 @@ run "midaz_instance" {
   }
 
   variables {
-    project_id         = "test-project"
-    instance_name      = "midaz-valkey"
-    region             = "us-central1"
-    vpc_self_link      = "midaz-network"
-    subnet_name        = "midaz-network-subnet"
-    replica_count      = 0
-    shard_count        = 1
-    authorization_mode = "AUTH_DISABLED"
-    durable_writes     = true
+    durable_writes = true
+  }
+}
+
+# An existing instance: the API refuses both settings in one request.
+run "durable_writes_unset" {
+  command = plan
+
+  providers = {
+    google      = google
+    google-beta = google-beta
   }
 }

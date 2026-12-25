@@ -27,4 +27,10 @@ run "no_eviction" {
     condition     = azurerm_redis_cache.example.redis_configuration[0].maxmemory_policy == "noeviction"
     error_message = "maxmemory_policy must be noeviction."
   }
+
+  # Azure cannot undo clustering: a changed default would reshard existing caches.
+  assert {
+    condition     = azurerm_redis_cache.example.shard_count == 2
+    error_message = "The default shard_count must stay 2."
+  }
 }

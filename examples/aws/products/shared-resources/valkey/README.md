@@ -78,9 +78,11 @@ writes for every consumer instead of dropping keys. Alarm on
 
 On an existing group the change takes effect at once, without a reboot: check
 `DatabaseMemoryUsagePercentage` and `Evictions` first. If the group is near its
-limit, resize the node with `apply_immediately = true` and wait for it to finish
-before you apply this change: the `stg` and `prd` examples set `false`, which
-leaves the resize for the weekly maintenance window.
+limit, do not resize it with this version of the stack, which turns eviction off
+before it resizes. Run `aws elasticache modify-replication-group
+--replication-group-id shared-<env>-valkey --cache-node-type <type>
+--apply-immediately`, wait until the group is `available`, set the same `node_type`
+in the tfvars, then apply.
 
 The group does not write each change to disk, so it does not meet the
 `appendfsync always` requirement of the default Midaz engine.
