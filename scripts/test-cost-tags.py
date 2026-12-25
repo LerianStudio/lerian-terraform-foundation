@@ -159,7 +159,7 @@ def check_gcp_valkey(runs):
     assert configs.get("maxmemory-policy") == "noeviction", configs
     assert persistence.get("mode") == "AOF", persistence
     assert persistence["aof_config"][0].get("append_fsync") == "ALWAYS", persistence
-    # Unset, an existing instance plans the settings it already has.
+    # Unset, the module sets neither, as before the variable existed.
     configs, persistence = instance("durable_writes_unset")
     assert not configs, configs
     assert persistence.get("mode") == "RDB", persistence
