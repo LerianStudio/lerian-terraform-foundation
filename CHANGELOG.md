@@ -1,5 +1,17 @@
 # Lerian-terraform-foundation Changelog
 
+## [3.0.0](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v3.0.0)
+
+⚠️ Breaking changes / action required:
+- The DocumentDB stacks now require Terraform `1.16.3` or later, where they accepted `1.5` before. With an older version `terraform init` stops with a version error and nothing changes in the environment, so upgrade Terraform before touching these stacks again, routine changes included; `1.16.0` to `1.16.2` are not enough because they still delete the key on a forced replace. (#121, @fredcamaral)
+
+🛠️ Fixes:
+- Destroying a DocumentDB stack that keeps a final snapshot (`skip_final_snapshot = false`, as in the stg and prd examples) no longer schedules the deletion of the only KMS key that decrypts the snapshot. The key is taken out of the state and left in AWS, the alias goes with the stack so the same stack can be created again, and the key now lives in a small local module under the same state addresses. (#121, @fredcamaral)
+
+[Compare changes](https://github.com/LerianStudio/lerian-terraform-foundation/compare/v2.0.1...v3.0.0)
+
+---
+
 ## [2.0.1](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v2.0.1)
 
 ✨ Features:
