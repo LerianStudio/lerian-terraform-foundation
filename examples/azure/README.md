@@ -60,12 +60,19 @@ This Terraform module provisions an **Azure Redis Cache Premium** instance...
 Midaz needs 7.0 or Valkey 7.2; Azure blocks new customers from creating it and
 retires it on September 30, 2028. No managed Redis on Azure writes each change to
 disk: Azure Managed Redis does so once per second. Keep the chart's Valkey on,
-with a volume on AKS. `deploy-legacy.sh` always applies this stack: run the other
-directories by hand.
+with a volume on AKS and the Midaz chart at 10.0.3 or later: earlier versions evict
+keys and keep nothing on disk. `deploy-legacy.sh` always applies this stack: run
+the other directories by hand.
 
-**Existing cache:** clustering cannot be undone, so keep `shard_count` at the
-value the cache was created with (2 if you never set it). The new default `0`
-would ask Azure to remove it.
+**Existing cache:**
+
+- The next apply turns eviction off (`noeviction`). Check the memory usage first
+  and scale a cache that is near its limit: it starts to refuse writes when full.
+- Keep `shard_count` at the count the cache has now. Azure cannot undo clustering,
+  so the `0` of the example is for a new cache only.
+- Do not point a running ledger at another Valkey: the new one starts empty, and
+  the balances, idempotency keys and fee debts that were only in the old one are
+  lost. Follow the drain in the Midaz chart's `docs/UPGRADE-10.0.3.md`.
 
 ---
 

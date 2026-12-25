@@ -1,5 +1,5 @@
 # Plans the cache under mocks. Midaz keeps balances here before PostgreSQL has
-# them: it must never evict, and the default engine refuses cluster mode.
+# them: it must never evict.
 
 mock_provider "azurerm" {
   mock_data "azurerm_subnet" {
@@ -14,7 +14,7 @@ mock_provider "azurerm" {
   }
 }
 
-run "no_eviction_no_cluster" {
+run "no_eviction" {
   command = plan
 
   variables {
@@ -26,10 +26,5 @@ run "no_eviction_no_cluster" {
   assert {
     condition     = azurerm_redis_cache.example.redis_configuration[0].maxmemory_policy == "noeviction"
     error_message = "maxmemory_policy must be noeviction."
-  }
-
-  assert {
-    condition     = azurerm_redis_cache.example.shard_count == 0
-    error_message = "shard_count must default to 0: any shard is a cluster."
   }
 }
