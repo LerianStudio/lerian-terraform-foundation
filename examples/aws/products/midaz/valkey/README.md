@@ -65,8 +65,7 @@ off. `tests/eviction.tftest.hcl` plans the group under mocks and
 `scripts/test-cost-tags.py` asserts the rendered parameter group carries it.
 
 The guarantee covers `mode = "dedicated"` only. In shared mode this root creates
-nothing, and the policy is whatever `products/shared-resources/valkey` sets,
-which today is nothing: `volatile-lru`.
+nothing; `products/shared-resources/valkey` fixes the same policy.
 
 ## Ingress
 
