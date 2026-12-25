@@ -3,7 +3,7 @@
 
 Plans the real module over a hand-written state that holds the addresses and key
 arguments of already applied stacks. AWS is a local stub, the credentials are fake.
-Requires Terraform >= 1.16; provider downloads require network access.
+Requires Terraform >= 1.16.3; provider downloads require network access.
 """
 import http.server
 import json
@@ -178,6 +178,10 @@ def main():
         assert kept[KEY] == ["no-op"] and kept[ALIAS] == ["no-op"], kept
         assert kept[CLUSTER] in (["no-op"], ["update"]), kept
         print("existing stack: key and alias unchanged, cluster not replaced")
+
+        replaced = actions(f"-replace={KEY}")
+        assert replaced[KEY] == ["forget", "create"], replaced
+        print("replace: the old key is forgotten, never deleted")
 
         shared = actions("-var=mode=shared")
         assert shared == {KEY: ["forget"], ALIAS: ["delete"], CLUSTER: ["delete"]}, shared

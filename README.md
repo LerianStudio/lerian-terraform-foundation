@@ -65,8 +65,8 @@ the other two are `stg` and `prd`.
 
 ## 1. Prerequisites
 
-- `terraform` 1.16.0 or later: the DocumentDB stacks keep their KMS key on destroy with
-  `lifecycle { destroy = false }`.
+- `terraform` 1.16.3 or later: the DocumentDB stacks keep their KMS key on a destroy
+  or a replace with `lifecycle { destroy = false }`.
 - The `aws` CLI and credentials for the AWS account of the environment. The stacks set
   no profile, so Terraform uses the standard AWS credential chain: `AWS_PROFILE`,
   environment variables or an instance role.

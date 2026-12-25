@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check real Terraform resource plans with mocked providers; no AWS calls.
 
-Requires Terraform >= 1.7 and init -backend=false in every tested root.
+Requires Terraform >= 1.16.3 and init -backend=false in every tested root.
 Nested module resources are not visible to root tftest assertions, so inspect
 Terraform's verbose JSON plan instead of duplicating the upstream HCL.
 """

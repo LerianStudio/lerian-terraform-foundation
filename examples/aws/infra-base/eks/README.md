@@ -334,8 +334,8 @@ stateful suite lives in `capacity-tests/`, outside Terraform's automatically loa
 Plain init on 1.9/1.10 must not parse that syntax. The capacity inspector explicitly
 initializes and runs this suite with `-test-directory=capacity-tests`. On
 Terraform 1.9.0, CI checks only this EKS root and its two fixtures, through
-`scripts/test-eks-cold-init.py`. Every other root is validated on >= 1.11,
-because some already need it (`gcp/cloud-sql` uses write-only attributes).
+`scripts/test-eks-cold-init.py`. Every other root is validated on >= 1.16.3,
+because the DocumentDB roots need it (`lifecycle { destroy = false }`).
 From the repository root:
 
 ```sh

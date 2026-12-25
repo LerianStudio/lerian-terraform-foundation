@@ -68,9 +68,9 @@ jobs:
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
       with:
-        # The DocumentDB stacks need lifecycle destroy = false, which requires
-        # Terraform >=1.16.
-        terraform_version: ">=1.16.0 <2.0.0"
+        # The DocumentDB stacks need lifecycle destroy = false, which a replace
+        # respects only from Terraform 1.16.3 on.
+        terraform_version: ">=1.16.3 <2.0.0"
         terraform_wrapper: false
 
     # Install TFLint for Terraform linting
