@@ -136,6 +136,13 @@ module "valkey" {
   parameter_group_family = var.parameter_group_family
   port                   = var.port
 
+  # Fixed: consumers keep state here (midaz balances among it), so a full group
+  # refuses writes instead of evicting. latency-tracking repeats the module default.
+  parameters = [
+    { name = "latency-tracking", value = "yes" },
+    { name = "maxmemory-policy", value = "noeviction" },
+  ]
+
   node_type                  = var.node_type
   num_cache_clusters         = var.num_cache_clusters
   automatic_failover_enabled = var.automatic_failover_enabled

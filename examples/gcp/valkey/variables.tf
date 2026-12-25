@@ -66,12 +66,6 @@ variable "authorization_mode" {
   default     = "IAM_AUTH"
 }
 
-variable "snapshot_period_seconds" {
-  description = "The period between snapshots in seconds (default: 12 hours)"
-  type        = number
-  default     = 43200
-}
-
 variable "mode" {
   description = "cluster or cluster-disabled. Possible values: CLUSTER, CLUSTER_DISABLED"
   type        = string

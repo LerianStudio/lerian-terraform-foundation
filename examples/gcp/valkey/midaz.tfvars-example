@@ -19,9 +19,6 @@ shard_count    = 1
 node_type      = "HIGHMEM_MEDIUM"
 engine_version = "VALKEY_8_0"
 
-# Persistence configuration
-snapshot_period_seconds = 43200
-
 # Environment
 environment = "devops"
 

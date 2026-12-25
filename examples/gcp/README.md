@@ -39,9 +39,19 @@ This directory contains Terraform examples for deploying Midaz infrastructure co
 - TLS support is planned and will be included in future Midaz releases
 
 ### Valkey (`valkey/`)
-- Manages secrets and configuration for Midaz components
-- Integrates with Google Secret Manager
-- Handles encryption keys and sensitive data
+Creates a Memorystore for Valkey instance with cluster mode disabled,
+`noeviction` and AOF `ALWAYS`. The example has no replica: after an unexpected
+failure Google may promote a replica that missed confirmed writes. Without a
+replica, a node failure stops the ledger for minutes, and Google documents a data
+flush if the zone has an outage. Neither setting removes every loss.
+
+**Updating an existing instance:** the API changes one field per request and this
+provider version sends both, so a direct apply fails with
+`exactly 1 update_mask field must be specified`. In a maintenance window, first
+run `gcloud memorystore instances update <instance> --location=<region>
+--update-engine-configs=maxmemory-policy=noeviction`, then `terraform plan` and
+check that only persistence changes, then apply. `deploy-legacy.sh` hides the
+plan: run Terraform in `valkey/` with `-var-file=midaz.tfvars`.
 
 **Important Notes:**
 - Midaz currently does not support Valkey in cluster mode - use `CLUSTER_DISABLED` mode

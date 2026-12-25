@@ -9,9 +9,8 @@ sku      = "Premium"
 
 maxmemory_reserved = 50
 maxmemory_delta    = 50
-maxmemory_policy   = "allkeys-lru"
 
-shard_count = 2
+shard_count = 0
 
 #enable_non_ssl_port      = true # Only available on Basic and Standard SKU
 zone_redundant_enabled   = false # Enable HA only if you have a Premium SKU

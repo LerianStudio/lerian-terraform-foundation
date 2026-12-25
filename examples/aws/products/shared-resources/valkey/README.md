@@ -70,6 +70,21 @@ combination that removing the private zone fixed.
 
 ---
 
+## Eviction is off
+
+`maxmemory-policy = noeviction` is fixed in `main.tf`: a full group refuses
+writes for every consumer instead of dropping keys. Alarm on
+`DatabaseMemoryUsagePercentage`.
+
+On an existing group the change takes effect at once, without a reboot: check
+`DatabaseMemoryUsagePercentage` and `Evictions` first, and resize the node before
+applying if the group is near its limit.
+
+The group does not write each change to disk, so it does not meet the
+`appendfsync always` requirement of the default Midaz engine.
+
+---
+
 ## Ingress
 
 Two sources, both on by default:
