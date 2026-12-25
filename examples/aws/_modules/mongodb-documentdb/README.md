@@ -148,7 +148,7 @@ avoids).
 | `backup_retention_period` | number | `7` | Days of automated backups. |
 | `preferred_backup_window` | string | `"07:00-09:00"` | Backup window. |
 | `enabled_cloudwatch_logs_exports` | list(string) | `["audit","profiler"]` | Log types exported. |
-| `skip_final_snapshot` | bool | `true` | `false` for prd. |
+| `skip_final_snapshot` | bool | `true` | `false` for prd. Also keeps the KMS key on destroy: see the root README, 8. Destroy. |
 | `deletion_protection` | bool | `false` | `true` for prd. |
 | `apply_immediately` | bool | `false` | Skip the maintenance window. |
 | `kms_deletion_window_in_days` | number | `10` | CMK deletion waiting period. |

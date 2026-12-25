@@ -322,6 +322,31 @@ terraform destroy -var-file=envs/dev.tfvars
 A database applied with `deletion_protection = true`, as in several prd examples, refuses
 to be deleted. Set it to `false` and apply before you destroy.
 
+A DocumentDB stack with `skip_final_snapshot = false`, as in the stg and prd examples,
+leaves the snapshot `<product>-<env>-docdb-final-snapshot`. Only the stack's own KMS key
+decrypts it, so the key policy denies the key's deletion. The destroy, or an apply that
+switches the stack to `mode = "shared"`, removes everything else and then fails with
+`AccessDeniedException` on `kms:ScheduleKeyDeletion`. This is expected. Right after it, in
+the same directory and before any other `terraform init`, take the key out of the state:
+
+```bash
+terraform state rm 'module.documentdb.module.docdb_kms_key[0].aws_kms_key.this[0]'
+```
+
+Never run it before the destroy: a later `apply` would create a new key and replace the
+cluster. The key stays in AWS, billed, and the snapshot's `KmsKeyId` names it. Keep it as
+long as the snapshot. To delete it, first remove the `KeepFinalSnapshotKey` statement from
+its policy.
+
+If you do not want the snapshot, set `skip_final_snapshot = true` and apply before you
+destroy: the destroy then completes and the key goes with the stack, and with it every
+earlier snapshot that key encrypts.
+
+A stack last applied with an earlier version of these templates does not have this
+protection: apply it before you destroy it. If a key is already pending deletion,
+`aws kms cancel-key-deletion` and then `aws kms enable-key` recover it until the waiting
+period ends (10 days by default).
+
 `terraform destroy` on `bootstrap` fails on purpose: `prevent_destroy` guards the lock
 table and the bucket that holds the state of every other stack. Its
 [README](examples/aws/bootstrap/README.md) describes the teardown.

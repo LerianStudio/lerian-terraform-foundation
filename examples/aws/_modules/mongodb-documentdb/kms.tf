@@ -14,6 +14,18 @@ module "docdb_kms_key" {
   key_administrators = [data.aws_caller_identity.current[0].arn]
   key_users          = [data.aws_caller_identity.current[0].arn]
 
+  # Only this key decrypts the final snapshot, and a destroy would schedule its
+  # deletion. Refuse that call while a final snapshot is taken (README, 8. Destroy).
+  key_statements = var.skip_final_snapshot ? [] : [
+    {
+      sid        = "KeepFinalSnapshotKey"
+      effect     = "Deny"
+      actions    = ["kms:ScheduleKeyDeletion"]
+      resources  = ["*"]
+      principals = [{ type = "AWS", identifiers = ["*"] }]
+    }
+  ]
+
   # The alias already carries the environment through module.naming.name, so it
   # is unique per env inside a single AWS account. Do not append the environment
   # again - the legacy stack used "docdb/${var.name}-${var.environment}".
