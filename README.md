@@ -343,7 +343,8 @@ destroy: the destroy then completes and the key goes with the stack, and with it
 earlier snapshot that key encrypts.
 
 A stack last applied with an earlier version of these templates does not have this
-protection: apply it before you destroy it. If a key is already pending deletion,
+protection: apply it once, with `mode` and `skip_final_snapshot` unchanged, before you
+destroy it or switch it to `mode = "shared"`. If a key is already pending deletion,
 `aws kms cancel-key-deletion` and then `aws kms enable-key` recover it until the waiting
 period ends (10 days by default).
 
