@@ -7,6 +7,7 @@ module "memorystore_valkey" {
   location    = var.region
 
   # Valkey cluster settings
+  # Keep 0 for Midaz: a failover to a replica can drop confirmed writes (see README).
   replica_count                 = var.replica_count
   shard_count                   = var.shard_count
   node_type                     = var.node_type # High memory for better performance
@@ -29,12 +30,13 @@ module "memorystore_valkey" {
     }
   }
 
-  # Persistence configuration
+  # Midaz keeps balances, idempotency claims and fee debts here before PostgreSQL
+  # has them: never evict, and write every change to disk before answering.
+  engine_configs = var.durable_writes ? { "maxmemory-policy" = "noeviction" } : null
   persistence_config = {
-    mode = "RDB"
-    rdb_config = {
-      snapshot_period_seconds = var.snapshot_period_seconds # Default: 12 hours
-    }
+    mode       = var.durable_writes ? "AOF" : "RDB"
+    rdb_config = var.durable_writes ? null : {}
+    aof_config = var.durable_writes ? { append_fsync = "ALWAYS" } : null
   }
 
   # Labels
