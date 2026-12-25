@@ -320,7 +320,8 @@ terraform destroy -var-file=envs/dev.tfvars
 ```
 
 A database applied with `deletion_protection = true`, as in several prd examples, refuses
-to be deleted. Set it to `false` and apply before you destroy.
+to be deleted. Set it to `false` and apply, with `mode` unchanged, before you destroy the
+stack or switch it to `mode = "shared"`.
 
 A DocumentDB stack with `skip_final_snapshot = false`, as in the stg and prd examples,
 leaves the snapshot `<product>-<env>-docdb-final-snapshot`. Only the stack's own KMS key
@@ -334,13 +335,14 @@ terraform state rm 'module.documentdb.module.docdb_kms_key[0].aws_kms_key.this[0
 ```
 
 Never run it before the destroy: a later `apply` would create a new key and replace the
-cluster. The key stays in AWS, billed, and the snapshot's `KmsKeyId` names it. Keep it as
-long as the snapshot. To delete it, first remove the `KeepFinalSnapshotKey` statement from
-its policy.
+cluster. The key stays in AWS, billed, and the snapshot's `KmsKeyId` names it. Keep it
+while anything it encrypts exists: the final snapshot, any other snapshot of the cluster,
+and any cluster restored from one of them, which uses this key unless the restore named
+another. Only then remove the `KeepFinalSnapshotKey` statement from its policy and delete it.
 
-If you do not want the snapshot, set `skip_final_snapshot = true` and apply before you
-destroy: the destroy then completes and the key goes with the stack, and with it every
-earlier snapshot that key encrypts.
+If you do not want the snapshot, set `skip_final_snapshot = true` and apply, with `mode`
+unchanged, before you destroy or switch: the key then goes with the stack, and with it
+every earlier snapshot that key encrypts.
 
 A stack last applied with an earlier version of these templates does not have this
 protection: apply it once, with `mode` and `skip_final_snapshot` unchanged, before you
