@@ -337,12 +337,19 @@ terraform state rm 'module.documentdb.module.docdb_kms_key[0].aws_kms_key.this[0
 Never run it before the destroy: a later `apply` would create a new key and replace the
 cluster. The key stays in AWS, billed, and the snapshot's `KmsKeyId` names it. Keep it
 while anything it encrypts exists: the final snapshot, any other snapshot of the cluster,
-and any cluster restored from one of them, which uses this key unless the restore named
-another. Only then remove the `KeepFinalSnapshotKey` statement from its policy and delete it.
+any cluster restored from one of them, restored to a point in time or cloned from this one,
+which uses this key unless the restore named another, and the snapshots of those clusters.
+Only then remove the `KeepFinalSnapshotKey` statement from its policy and delete it.
+
+The snapshot name is fixed. Before you destroy a stack that you created again, copy the old
+snapshot under another name and delete the original, or the cluster is not deleted
+(`DBClusterSnapshotAlreadyExistsFault`). The copy keeps the old key unless you name another.
 
 If you do not want the snapshot, set `skip_final_snapshot = true` and apply, with `mode`
 unchanged, before you destroy or switch: the key then goes with the stack, and with it
-every earlier snapshot that key encrypts.
+every earlier snapshot that key encrypts. Do not do this while another cluster uses the
+key: a cluster restored or cloned from this one, or restored from its snapshots, stops
+when the key is scheduled for deletion and is lost when the key is deleted.
 
 A stack last applied with an earlier version of these templates does not have this
 protection: apply it once, with `mode` and `skip_final_snapshot` unchanged, before you
