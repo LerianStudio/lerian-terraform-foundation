@@ -65,7 +65,8 @@ the other two are `stg` and `prd`.
 
 ## 1. Prerequisites
 
-- `terraform` 1.9.0 or later. That is the highest `required_version` in the AWS stacks.
+- `terraform` 1.16.0 or later: the DocumentDB stacks keep their KMS key on destroy with
+  `lifecycle { destroy = false }`.
 - The `aws` CLI and credentials for the AWS account of the environment. The stacks set
   no profile, so Terraform uses the standard AWS credential chain: `AWS_PROFILE`,
   environment variables or an instance role.
@@ -313,7 +314,13 @@ created. Delete the PVCs whose volumes you do not keep. None of these is in Terr
 state, and `infra-base/vpc` cannot be destroyed while those load balancers exist.
 
 Destroy in reverse order: the product stacks, then `shared-resources`, then
-`infra-base/eks`, then `infra-base/vpc`. In each directory:
+`infra-base/eks`, then `infra-base/vpc`.
+
+A DocumentDB stack with `skip_final_snapshot = true`, as in the dev examples, takes no final
+snapshot: note `terraform output kms_key_arn` before you destroy it or switch it to `shared`,
+because after that neither the state nor a final snapshot names its key.
+
+In each directory:
 
 ```bash
 terraform destroy -var-file=envs/dev.tfvars
@@ -321,6 +328,29 @@ terraform destroy -var-file=envs/dev.tfvars
 
 A database applied with `deletion_protection = true`, as in several prd examples, refuses
 to be deleted. Set it to `false` and apply before you destroy.
+
+A DocumentDB stack leaves its KMS key in AWS, billed: the destroy, or an apply that switches
+the stack to `mode = "shared"`, ends without error and takes the key out of the state. The
+alias is deleted, so find the key by the `KmsKeyId` of the final snapshot, or by the ARN you
+noted. Delete it by hand only when nothing it encrypts is left: the final snapshot, other
+snapshots, clusters restored or cloned from them, and their snapshots.
+
+```bash
+aws kms schedule-key-deletion --key-id <key-arn>
+```
+
+The final snapshot name, `<product>-<env>-docdb-final-snapshot`, is fixed. Destroying a stack
+that was created again fails with `DBClusterSnapshotAlreadyExistsFault` until you copy the
+first snapshot under another name, wait until the copy is `available`, and delete the
+original.
+
+An environment destroyed with an earlier version of these templates has its key pending
+deletion. Until the waiting period ends, recover it with:
+
+```bash
+aws kms cancel-key-deletion --key-id <key-arn>
+aws kms enable-key --key-id <key-arn>
+```
 
 `terraform destroy` on `bootstrap` fails on purpose: `prevent_destroy` guards the lock
 table and the bucket that holds the state of every other stack. Its

@@ -2,11 +2,6 @@
 # to pass product/environment. Nothing is looked up when mode = "shared" except
 # the shared cluster and its secret.
 
-# Used by the KMS module to grant key administration to the caller identity.
-data "aws_caller_identity" "current" {
-  count = local.create ? 1 : 0
-}
-
 # VPC by tag:Name, derived from the environment when vpc_name is empty.
 data "aws_vpc" "selected" {
   count = local.create ? 1 : 0

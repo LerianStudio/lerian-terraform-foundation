@@ -17,7 +17,7 @@ and descriptions, so `product` is now an input and one module covers all three.
 | `aws_docdb_cluster_parameter_group` | `{product}-{env}-docdb-param-group` |
 | `aws_security_group` + ingress rules | `{product}-{env}-docdb-sg` |
 | `aws_secretsmanager_secret` | `{product}-{env}-docdb/password` |
-| KMS CMK (`terraform-aws-modules/kms/aws` 1.5.0) | alias `docdb/{product}-{env}-docdb` |
+| KMS CMK (local `kms` module), left in AWS by a destroy | alias `docdb/{product}-{env}-docdb` |
 
 Every name comes from the `naming` module, so `dev`, `stg` and `prd` coexist in a
 single AWS account without collision.
@@ -151,7 +151,7 @@ avoids).
 | `skip_final_snapshot` | bool | `true` | `false` for prd. |
 | `deletion_protection` | bool | `false` | `true` for prd. |
 | `apply_immediately` | bool | `false` | Skip the maintenance window. |
-| `kms_deletion_window_in_days` | number | `10` | CMK deletion waiting period. |
+| `kms_deletion_window_in_days` | number | `10` | No effect: a destroy leaves the CMK in AWS. |
 
 ### The instance-class floor
 

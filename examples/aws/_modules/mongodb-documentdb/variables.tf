@@ -177,7 +177,7 @@ variable "apply_immediately" {
 }
 
 variable "kms_deletion_window_in_days" {
-  description = "Waiting period before the CMK is actually deleted."
+  description = "No effect: Terraform never deletes this key. Kept for callers that already set it."
   type        = number
   default     = 10
 }

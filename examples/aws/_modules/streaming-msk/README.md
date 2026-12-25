@@ -19,7 +19,7 @@ broker is MSK, and this module is what a product root stack calls to get one.
 | Dependency                                    | Version  | How it was checked                                                             |
 | --------------------------------------------- | -------- | ------------------------------------------------------------------------------ |
 | `terraform-aws-modules/msk-kafka-cluster/aws`  | `~> 3.3.0` | Terraform registry, latest stable at time of writing                          |
-| `terraform-aws-modules/kms/aws`                | `1.5.0`  | Same pin the `documentdb` stack already uses, kept for consistency             |
+| `terraform-aws-modules/kms/aws`                | `1.5.0`  | Same pin `infra-base/eks` already uses, kept for consistency                   |
 
 > **Effective AWS provider floor.** `versions.tf` declares the repository-wide
 > `aws >= 5.83.0`, but `msk-kafka-cluster` 3.3.0 itself requires `aws >= 6.40`. Terraform
