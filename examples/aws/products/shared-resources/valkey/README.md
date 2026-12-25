@@ -77,8 +77,10 @@ writes for every consumer instead of dropping keys. Alarm on
 `DatabaseMemoryUsagePercentage`.
 
 On an existing group the change takes effect at once, without a reboot: check
-`DatabaseMemoryUsagePercentage` and `Evictions` first, and resize the node before
-applying if the group is near its limit.
+`DatabaseMemoryUsagePercentage` and `Evictions` first. If the group is near its
+limit, resize the node with `apply_immediately = true` and wait for it to finish
+before you apply this change: the `stg` and `prd` examples set `false`, which
+leaves the resize for the weekly maintenance window.
 
 The group does not write each change to disk, so it does not meet the
 `appendfsync always` requirement of the default Midaz engine.

@@ -67,6 +67,10 @@ off. `tests/eviction.tftest.hcl` plans the group under mocks and
 The guarantee covers `mode = "dedicated"` only. In shared mode this root creates
 nothing; `products/shared-resources/valkey` fixes the same policy.
 
+Eviction is one half of what the default Midaz engine requires. The other is
+`appendfsync always`, which ElastiCache without cluster mode does not offer: a
+node failure can lose the last confirmed writes.
+
 ## Ingress
 
 Identical to the sibling roots, because it is literally the same code: resolved

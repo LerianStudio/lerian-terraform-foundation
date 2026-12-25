@@ -202,6 +202,7 @@ an EKS tag rollout as necessarily free of node replacement.
 With Terraform >= 1.7, initialize providers/modules without a backend and run:
 
 ```bash
+export TF_PLUGIN_CACHE_DIR="$(mktemp -d)" # one copy of each provider for all directories
 for dir in $(find examples -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \;); do
   terraform -chdir="$dir" init -backend=false -input=false
 done
