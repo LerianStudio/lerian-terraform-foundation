@@ -382,8 +382,16 @@ Before either upgrade, check every tenant for a plugin-fees package matching a T
 with `isDeductibleFrom: true`. If found, stop for correction under the institution's pricing
 policy; do not blindly reprice a shared package. A TED OUT must credit the full amount.
 App 3.1.0 refuses deductions with HTTP 422 `BTF-3002` even in `legacy`, both at initiation
-and when processing a stored quote. Prevent new affected initiations and let already-priced
-ones complete under the old release or expire before changing versions.
+and when processing a stored quote. Block affected initiations and confirmations on every version.
+Never complete a stored deductible quote: app 3.0.2 can credit less in Midaz than the rail
+sends. Changing the package does not reprice a stored quote. Only unprocessed,
+never-attempted quotes without a reservation may be left to expire. Inspect prior attempts
+and reconcile any reservation, possible Midaz hold (even without a stored transaction ID),
+rail outcome and postings before upgrading or allowing a replacement, even if the package
+was already changed. Expiry does not release holds. Stop and contact support if the state
+is unresolved; do not blindly cancel a hold or repeat an uncertain transfer. Only a proven
+unsent, unreserved and expired request may be initiated afresh with corrected pricing and
+new authorization.
 
 1. Before either upgrade, set `bankTransfer.configmap.MIDAZ_FEE_MODE: "legacy"` and check
    that the rendered configuration contains it. App 3.0.x ignores the setting: keep it in
