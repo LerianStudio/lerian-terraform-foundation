@@ -39,7 +39,7 @@ Prerequisites: `infra-base/vpc`. `infra-base/eks` is optional at apply time.
 `POSTGRES_NAME` is emitted, which is a real difference from
 [`products/midaz/postgres`](../../midaz/postgres). midaz runs two logical
 databases (`onboarding`, `transaction`) on one instance; RDS creates exactly one
-at provisioning time and the second comes from the application migration, so
+at provisioning time and a chart Job creates both `onboarding` and `transaction`, so
 Terraform there cannot know both and emits neither.
 
 notifications runs one. RDS creates it, the chart's `POSTGRES_NAME` default is

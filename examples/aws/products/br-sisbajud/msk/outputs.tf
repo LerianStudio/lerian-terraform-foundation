@@ -181,14 +181,7 @@ output "log_group_arn" {
 ################################################################################
 # Helm handoff
 #
-# THIS IS THE ONE LERIAN CHART WITH A REAL, COMPLETE STREAMING CONTRACT. Do not
-# reason about it from products/shared-resources/msk, whose header documents the
-# midaz gap: midaz defines only STREAMING_ENABLED, STREAMING_SASL_PASSWORD and
-# STREAMING_TLS_CA_CERT, and has NO STREAMING_BROKERS at all, so the bootstrap
-# list has to be smuggled in through extraEnvVars.
-#
-# br-sisbajud has the opposite problem: none. Verified against chart 1.1.0
-# (appVersion 1.0.0-beta.109):
+# Verified against chart 1.1.0 (appVersion 1.0.0-beta.109):
 #
 #   values-template.yaml:23-25   STREAMING_ENABLED "true", STREAMING_BROKERS ""
 #                                (commented REQUIRED when STREAMING_ENABLED=true)

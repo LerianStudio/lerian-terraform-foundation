@@ -235,9 +235,8 @@ ConfigMap keys and two Secret keys; that is the complete set.
 
 #### `STREAMING_BROKERS` does not exist in this chart
 
-The same gap midaz has, **checked independently rather than assumed**. Grep for
-`STREAMING` across plugin-fees-helm 7.3.0 returns exactly thirteen hits — eight
-ConfigMap keys, two Secret keys, three `values.yaml` entries — and grep for
+Grep for `STREAMING` across plugin-fees-helm 7.3.0 returns exactly thirteen hits —
+eight ConfigMap keys, two Secret keys, three `values.yaml` entries — and grep for
 `broker` and for `kafka` returns **zero**.
 
 The chart can turn streaming on and configure its TLS and its SASL, and has

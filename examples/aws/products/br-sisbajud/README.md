@@ -325,11 +325,6 @@ are documented in `valkey/envs/prd.tfvars-example`, not forgotten.
 | `scram_username` | `STREAMING_SASL_USERNAME` |
 | `secret_name` → External Secrets | `STREAMING_SASL_PASSWORD` |
 
-**This is the one Lerian chart with a complete streaming contract**, so it is the
-one place `helm_values` can wire streaming without an `extraEnvVars` workaround.
-Do not reason about it from `products/shared-resources/msk`, whose header
-documents the midaz gap: midaz has **no `STREAMING_BROKERS` at all**.
-
 The authoritative list of names is `templates/topics/job.yaml:27-32`, where the
 PreSync Job declares the full set it resolves from `extraEnvVars` then
 `configmap`. The same keys therefore serve both the application and the topics

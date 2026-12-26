@@ -191,10 +191,8 @@ terraform output -json helm_values | jq
 
 ## Helm handoff
 
-**br-sisbajud is the one Lerian chart with a complete streaming contract.** Do
-not reason about it from `products/shared-resources/msk`, whose header documents
-the midaz gap (midaz has no `STREAMING_BROKERS` at all and needs
-`extraEnvVars`).
+**br-sisbajud takes these names as they are.** Do not copy them to another chart:
+midaz takes its brokers in `global.streaming`.
 
 | Terraform | Chart env var | Notes |
 |---|---|---|

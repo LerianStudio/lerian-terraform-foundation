@@ -87,7 +87,7 @@ output "identifier" {
 ################################################################################
 
 output "database_name" {
-  description = "Name of the initial database RDS created, emitted as POSTGRES_NAME. notifications runs one logical database, so this is the complete answer — there is no second database created by a migration the way midaz has."
+  description = "Name of the initial database RDS created, emitted as POSTGRES_NAME. notifications runs one logical database, so this is the complete answer. There are no databases created by a chart Job the way midaz has."
   value       = module.postgres.database_name
 }
 

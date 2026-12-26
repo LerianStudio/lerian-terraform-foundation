@@ -140,8 +140,8 @@ output "subnet_group_name" {
 ################################################################################
 # Helm handoff
 #
-# SCOPE WARNING. These are the env var names of the midaz chart, verified
-# against chart 8.7.0 (appVersion 3.8.0), templates/ledger/configmap.yaml. This
+# SCOPE WARNING. These are the env var names of the midaz chart: see
+# its templates/ledger/configmap.yaml. This
 # tier is consumed by ANY product, and products/midaz/README.md is explicit that
 # other Lerian charts must not be assumed to use the same names — REDIS_HOST
 # carrying "host:port" is a midaz-chart convention, not a Lerian-wide one. The

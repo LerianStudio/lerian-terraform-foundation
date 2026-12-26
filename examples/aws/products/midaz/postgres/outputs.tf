@@ -128,8 +128,7 @@ output "subnet_group_name" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT. The chart declares
 # lerian.studio/chart-type: multi-component and gives each component its own

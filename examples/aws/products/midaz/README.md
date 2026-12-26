@@ -72,7 +72,8 @@ Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.strea
 `enabled: true`, `brokers` (the `endpoint` output), `tlsEnabled: "true"`,
 `saslMechanism: SCRAM-SHA-512` and `saslUsername` (the stack's `scram_username`, `lerian`).
 Copy the `password` of the stack's secret to the ledger Secret as
-`STREAMING_SASL_PASSWORD`. The ledger creates its own two topics.
+`STREAMING_SASL_PASSWORD`. The ledger creates its own two topics. On a shared cluster, use
+a Midaz user with its own ACLs instead: others who hold `lerian` can read and write them.
 
 ---
 
@@ -313,14 +314,15 @@ minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
 
 The ledger Secret is yours: set `ledger.useExistingSecret: true` and
-`ledger.existingSecretName`. Besides the sections below, set:
+`ledger.existingSecretName`. On an upgrade from a Secret the chart made, pick another name and
+copy every key first: the upgrade deletes the chart's Secret. Besides the sections below, set:
 
 | Where | Key | Value |
 |---|---|---|
 | `ledger.configmap` | `HOST` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*` |
-| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the exact values in use, which a release with `crm.enabled: true` has in its CRM Secret; with other values the holders already stored cannot be read |
+| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR` and `KMS_VAULT_ADDR` in `crm.configmap`: the default is now `none` |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
-| `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token |
+| `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
 | `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
 | the RDS instance | `max_locks_per_transaction` = `512` | already in `parameters` of the postgres tfvars examples; with the default 64 the daily partition Job [starts to fail after some months](https://github.com/LerianStudio/helm/blob/main/charts/midaz/docs/UPGRADE-11.11.1.md). An instance that already runs takes it after a reboot, the replica first |
 
@@ -350,8 +352,15 @@ PostgreSQL and DocumentDB, and the users and queues of RabbitMQ. For each key, s
   `MONGO_*_PASSWORD` of `ONBOARDING`, `TRANSACTION`, `CRM` and `FEES`. Set no user in
   `ledger.configmap`: the chart defaults are these users.
 - Run the first install without `--wait`: Helm would wait for a ledger that needs the Jobs.
-- A release whose ledger already logs in as the administrator keeps that login, without the
-  first two Jobs: `midaz` has no rights on tables that another user created.
+- A release that logs in to PostgreSQL and DocumentDB as the administrator keeps that login,
+  without their two Jobs: `midaz` has no rights on tables that another user created. Set the
+  administrator in every `DB_*_USER` and `MONGO_*_USER` of `ledger.configmap`, `_REPLICA_`,
+  `CRM` and `FEES` included, and in `MONGO_USER` of `crm.configmap` while `crm.enabled` is true;
+  its password goes in each matching `*_PASSWORD`. A user left unset is `midaz`; for `CRM` or
+  `FEES` the pod still turns Ready, then requests fail. Remove `RABBITMQ_DEFAULT_USER` and
+  `RABBITMQ_CONSUMER_USER` from `ledger.configmap`: the RabbitMQ Job still runs and creates
+  their defaults, `transaction` and `consumer`. Choose new passwords for them in
+  `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS`.
 
 ### postgres → `ledger.configmap`
 
@@ -397,7 +406,8 @@ appended to `MONGO_*_PARAMETERS`. The chart's Job then needs `tls.enabled: true`
 mounting the global RDS CA bundle into `MONGO_*_TLS_CA_CERT`, which Terraform
 cannot distribute. TLS is currently `"disabled"` in all three environments,
 matching `products/shared-resources/documentdb` — documented as a known gap in
-`documentdb/envs/prd.tfvars-example`, not an oversight.
+`documentdb/envs/prd.tfvars-example`, not an oversight. Without TLS, the Job also sends the
+`midaz` password across the VPC in clear.
 
 The unsuffixed `MONGO_*` block belongs to **CRM** (`crm.enabled`, false by
 default). It is emitted regardless so turning CRM on needs no second lookup.

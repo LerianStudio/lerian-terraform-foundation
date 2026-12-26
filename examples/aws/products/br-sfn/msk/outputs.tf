@@ -173,18 +173,15 @@ output "log_group_arn" {
 #
 #   # CONFIRMAR no chart: the streaming env var names read by the spb and spi
 #   # rails — the broker list, the TLS switch and the SASL mechanism/username
-#   # keys. Two plausible shapes exist in the fleet and they are NOT compatible:
+#   # keys. What sibling charts use:
 #   #
 #   #   br-sisbajud (lib-streaming, complete)  STREAMING_BROKERS,
 #   #                                          STREAMING_TLS_ENABLED,
 #   #                                          STREAMING_SASL_MECHANISM,
 #   #                                          STREAMING_SASL_USERNAME,
 #   #                                          STREAMING_SASL_PASSWORD
-#   #   midaz (lib-streaming, incomplete)      STREAMING_ENABLED only — it has NO
-#   #                                          broker variable at all
 #   #
-#   # br-sfn may use either, both or neither. Ask the br-sfn service owners; do
-#   # not infer it from a sibling chart.
+#   # Ask the br-sfn service owners; do not infer it from a sibling chart.
 #
 # EMITTING A GUESS HERE WOULD BE ACTIVELY HARMFUL. Because the chart passes
 # component configmaps through untouched, a wrong key name lands in the

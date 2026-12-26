@@ -133,8 +133,8 @@ output "tls_enabled" {
 ################################################################################
 # Helm handoff
 #
-# SCOPE WARNING. These are the env var names of the midaz chart, verified
-# against chart 8.7.0 (appVersion 3.8.0), templates/ledger/configmap.yaml and
+# SCOPE WARNING. These are the env var names of the midaz chart: see
+# its templates/ledger/configmap.yaml and
 # templates/crm/configmap.yaml. This tier is consumed by ANY product, and
 # products/midaz/README.md is explicit that other Lerian charts must not be
 # assumed to use the same names. The FACTS below — host, port, user, the
@@ -150,7 +150,8 @@ output "tls_enabled" {
 #   MONGO_*_NAME     — DocumentDB creates a database lazily on first write, so
 #     Terraform never creates them and must not claim to know them. On a shared
 #     cluster each product picks its own.
-#   MONGO_*_PASSWORD — read from secret_name by External Secrets.
+#   MONGO_*_PASSWORD: secret_name holds the master password, which in midaz is for
+#     the chart's bootstrap Job: see products/midaz/README.md.
 #   MONGO_*_TLS_CA_CERT — the global RDS CA bundle, distributed with the chart.
 #
 # The unsuffixed MONGO_HOST / MONGO_PORT / MONGO_USER / MONGO_URI block is what

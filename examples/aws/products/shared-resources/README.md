@@ -388,7 +388,7 @@ lookup is by that exact name, so echoing it back is what lets a caller assert
 **which** instance was resolved.
 
 Each of these five roots also exports a `helm_values` map. **It carries the
-midaz chart's variable names**, verified against chart 8.7.0 — the *facts*
+midaz chart's variable names** — the *facts*
 (host, port, user) are tier-level and identical for every consumer, but the
 names are not Lerian-wide. `REDIS_HOST` carrying `"host:port"` and the inverted
 `RABBITMQ_PORT_*` pair are midaz-chart conventions. A product on a different

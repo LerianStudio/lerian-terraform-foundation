@@ -138,8 +138,7 @@ output "tls_enabled" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT, and this is the output where that matters most: the
 # suffixed and unsuffixed Mongo keys differ only by prefix and go to two DIFFERENT

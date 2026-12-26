@@ -135,8 +135,7 @@ output "admin_username" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT: the chart gives each component its own ConfigMap, so the
 # destination is part of this output. Everything here lands on the LEDGER deployment
@@ -153,10 +152,8 @@ output "admin_username" {
 # RABBITMQ_URI and RABBITMQ_PROTOCOL are SCHEMES, not URIs:
 #   RABBITMQ_URI      "amqps" — AmazonMQ publishes no plaintext AMQP listener, so
 #                     the chart default "amqp" cannot connect at all.
-#   RABBITMQ_PROTOCOL "https" — the management API is HTTPS on 443. The chart
-#                     builds RABBITMQ_HEALTH_CHECK_URL from this, and its https
-#                     branch deliberately omits the port (printf "%s://%s"),
-#                     which is correct for 443.
+#   RABBITMQ_PROTOCOL "https": the management API is HTTPS on 443. Chart 11.11.1
+#                     reads it only for ledger images below 4.5.0-beta.94.
 #
 # NOT emitted here, on purpose:
 #   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS: chosen by the operator for the
