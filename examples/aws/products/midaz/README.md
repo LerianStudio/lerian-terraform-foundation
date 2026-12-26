@@ -76,11 +76,12 @@ Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.strea
 Remove only the overrides migrated to those settings: `STREAMING_ENABLED`,
 `STREAMING_BROKERS`, `STREAMING_TLS_ENABLED`, `STREAMING_SASL_MECHANISM` and
 `STREAMING_SASL_USERNAME`, from both `ledger.configmap` and `ledger.extraEnvVars`.
-Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. With `crm.enabled: true`,
-apply the same cleanup to `crm.configmap` and `crm.extraEnvVars`, then explicitly set
-`crm.configmap.STREAMING_ENABLED: "true"` if CRM should publish: CRM does not inherit the
-global enable flag. Copy the `password` of the stack's secret as `STREAMING_SASL_PASSWORD`
-to the ledger Secret and, when CRM streaming is enabled, the CRM Secret. Enabled Tracer
+Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Copy the `password` of
+the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave standalone CRM
+streaming off by default; it does not inherit the global enable flag. On upgrade, preserve
+existing CRM streaming settings, credentials, topics and consumers; do not overwrite them
+with the ledger settings above or disable them here. The ledger emits its own holder events
+for writes it handles, not for writes still sent to standalone CRM. Enabled Tracer
 inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
 settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
@@ -346,25 +347,36 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` | `HOST`, `PORT`, `URI`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | For the new single-cluster installation, match `MONGO_ONBOARDING_*`; native fees default to `fees`. Upgrades keep the existing values and `NAME`, including a nondefault `MONGO_FEES_NAME`. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
+| `ledger.configmap` and the ledger Secret | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false`, TLS matching the actual cluster and its mounted CA when TLS is enabled. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
 | the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD: approle` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR`, `KMS_VAULT_ADDR` and `KMS_VAULT_AUTH_METHOD: approle` in `crm.configmap`, and supply `KMS_VAULT_ROLE_ID` and `KMS_VAULT_SECRET_ID` through `crm.useExistingSecret: true` and `crm.existingSecretName` (copy its current keys to a differently named external Secret first) |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
 | `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
 | the RDS instance | `max_locks_per_transaction` = `512` | already in `parameters` of the postgres tfvars examples; with the default 64 the daily partition Job [starts to fail after some months](https://github.com/LerianStudio/helm/blob/main/charts/midaz/docs/UPGRADE-11.11.1.md). An instance that already runs takes it after a reboot, the replica first |
 
-These steps apply only to Bank Transfer versions that support `MIDAZ_FEE_MODE` and still
-use plugin-fees. Leave already-native installations unchanged; for versions without this
-setting, follow their supported upgrade path.
+Before rollout, check the rendered CRM/fees connections and effective Secret references,
+including `global.cloud` presets, datastore masks and remaining overrides. The AWS preset
+adds `tls=true`, but these example DocumentDB clusters have TLS disabled: explicitly set
+each connection's `PARAMETERS` to match its cluster. Keep any existing nondefault database
+name, user, password and dedicated connection; a host alone is not a complete handoff.
 
-1. Before upgrading Midaz, set `MIDAZ_FEE_MODE=legacy` on every Bank Transfer API and
-   worker pod and finish that rollout. With `auto`, the ledger upgrade can select native
-   fees before packages have been migrated.
+For Bank Transfer installations still using plugin-fees, including app 3.0.x, follow
+[UPGRADE-2.3.md](https://github.com/LerianStudio/helm/blob/main/charts/plugin-br-bank-transfer/docs/UPGRADE-2.3.md#before-you-upgrade).
+Leave already-native installations unchanged.
+
+1. Before either upgrade, set `bankTransfer.configmap.MIDAZ_FEE_MODE: "legacy"` and check
+   that the rendered configuration contains it. App 3.0.x ignores the setting: keep it in
+   the upgrade values, upgrade every Bank Transfer API/worker pod to app 3.1.0 or later,
+   then confirm `midaz: fee mode resolved` reports `feeMode=legacy` and `source=config`
+   (at boot for single-tenant, per tenant on its first transfer for multi-tenant). Only
+   then upgrade Midaz; keep `legacy` throughout both rollouts.
 2. Follow the [fees migration guide](https://docs.lerian.studio/en/products/midaz/fees/fees-migration-guide)
-   to recreate packages in Midaz with the correct route IDs and verify the charges before
-   switching all Bank Transfer pods to `MIDAZ_FEE_MODE=native`. Do not copy the plugin-fees
-   database or point Midaz at it: plugin-fees stores route names, Midaz matches route IDs,
-   and unmatched packages charge zero fee.
+   to recreate packages in Midaz with the correct route IDs. Confirm every Bank Transfer
+   pod runs 3.1.0 or later, Midaz is 4.1+ and the native permissions listed in UPGRADE-2.3.md
+   are declared and reconciled. Verify the migrated packages and charges before switching
+   all Bank Transfer pods to `MIDAZ_FEE_MODE=native`, then verify native charges before
+   resuming transfers. Do not copy the plugin-fees database or point Midaz at it:
+   plugin-fees stores route names, Midaz matches route IDs, and unmatched packages charge zero fee.
 3. Keep plugin-fees running until every tenant has no open `legacy` TED IN and no other
    consumer calls it, including Pix Indirect BTG using `CASHIN_FEE_CALCULATION_TYPE=segment`.
    Keep Bank Transfer pinned to `native` after migration; a new pod using `auto` can start
@@ -395,8 +407,14 @@ Vault `token` auth uses the fixed dev token `root`, with no setting for another 
 It is only for a local development Vault and the ledger refuses it unless
 `DEPLOYMENT_MODE=local` (the chart default). For every nonlocal installation, set
 `ledger.configmap.DEPLOYMENT_MODE: byoc` and use `approle` for Vault. Before switching,
-provision the AppRole with a policy that permits encryption and decryption with the
-transit keys already protecting the stored holders; keep those keys and their mount.
+the single-tenant Vault provisioning must declare Transit at `transit-st` and an AppRole
+policy with `create` and `update` on `transit-st/encrypt/org-*`, and `update` on
+`transit-st/decrypt/org-*`. Midaz relies on the first encryption to create each `org-<id>`
+key; `update` alone works only for existing keys. If Transit key auto-creation is disabled
+(`disable_upsert`), provision each exact organization key through the declared Vault
+provisioning before its first use; do not widen the AppRole policy to bypass that control.
+Keep all stored holder data, original keys and key versions, and `update` on the decrypt
+paths of their original mounts. Never replace an existing key with an arbitrary new one.
 
 Any other `global.env.name` than `production` lets the ledger run with **no
 authentication**: evaluation only.
@@ -465,6 +483,16 @@ If neither Console collision below exists, take no Console action.
   overrides, roll out and verify existing logins before rotating. If deliberately keeping
   a shared source, retain it and update its effective keys; never rotate an unrelated user
   by replacing one shared value.
+- With plain Helm and enabled Tracer migrations, move a chart-managed
+  `tracer.secrets.DB_PASSWORD` to an external source in a preparatory rollout, before
+  changing its PostgreSQL role. Use `tracer.useExistingSecret: true` and `tracer.existingSecretName`
+  with a differently named, fully populated Secret containing every current Tracer key and
+  its working `DB_PASSWORD`; the upgrade removes the chart-managed Secret. Alternatively,
+  retain a deliberate `postgresql.auth.existingSecret` override with its current `password`
+  key. Render both runtime and migration references, complete that rollout with unchanged
+  credentials and verify current access first. A new value in `tracer.secrets.DB_PASSWORD`
+  cannot reach a plain Helm `pre-upgrade` hook: Helm updates the normal Secret afterward.
+  Argo CD uses a `Sync` migration hook instead; it does not have that pre-upgrade ordering.
 - Keep each connection's current password. Enabled Jobs run at every upgrade: a changed
   password replaces the one in DocumentDB and RabbitMQ under the running pods, and never
   the one in PostgreSQL. Rotate separately, with callers and workers paused:
