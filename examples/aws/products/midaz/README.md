@@ -78,10 +78,13 @@ Remove only the overrides migrated to those settings: `STREAMING_ENABLED`,
 `STREAMING_SASL_USERNAME`, from both `ledger.configmap` and `ledger.extraEnvVars`.
 Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Copy the `password` of
 the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave standalone CRM
-streaming off by default; it does not inherit the global enable flag. On upgrade, preserve
-existing CRM streaming settings, credentials, topics and consumers; do not overwrite them
-with the ledger settings above or disable them here. The ledger emits its own holder events
-for writes it handles, not for writes still sent to standalone CRM. Enabled Tracer
+streaming off by default; it does not inherit the global enable flag. Before changing globals,
+compare each component's rendered brokers, TLS, SASL mechanism and username, Secret references
+and overrides before and after; explicitly pin inherited differences in that component's
+configuration. Keep an already-enabled standalone CRM's independent transport, credentials,
+topics and consumers unchanged; do not enable it or weaken security for this handoff.
+The ledger emits its own holder events for writes it handles, not for writes still sent to
+standalone CRM. Enabled Tracer
 inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
 settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
@@ -347,7 +350,7 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` and the ledger Secret | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false`, TLS matching the actual cluster and its mounted CA when TLS is enabled. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
+| `ledger.configmap` and the ledger Secret | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, `MONGO_*_TLS_CA_CERT` takes base64-encoded PEM content, not a file path. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
 | the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD: approle` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR`, `KMS_VAULT_ADDR` and `KMS_VAULT_AUTH_METHOD: approle` in `crm.configmap`, and supply `KMS_VAULT_ROLE_ID` and `KMS_VAULT_SECRET_ID` through `crm.useExistingSecret: true` and `crm.existingSecretName` (copy its current keys to a differently named external Secret first) |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
@@ -366,8 +369,12 @@ Leave already-native installations unchanged.
 
 1. Before either upgrade, set `bankTransfer.configmap.MIDAZ_FEE_MODE: "legacy"` and check
    that the rendered configuration contains it. App 3.0.x ignores the setting: keep it in
-   the upgrade values, upgrade every Bank Transfer API/worker pod to app 3.1.0 or later,
-   then confirm `midaz: fee mode resolved` reports `feeMode=legacy` and `source=config`
+   the upgrade values. Before starting new Bank Transfer pods, apply the target release's
+   migrations to every database through its supported process: Tenant Manager for multi-tenant,
+   where the chart migration Job must stay off. App 3.0.2 requires schema floor 55; 3.1.0
+   requires 57. An unmigrated tenant's initiation is refused before fees, so pod readiness
+   alone does not prove it can transfer. Upgrade every Bank Transfer API/worker pod to app
+   3.1.0 or later, then confirm `midaz: fee mode resolved` reports `feeMode=legacy` and `source=config`
    (at boot for single-tenant, per tenant on its first transfer for multi-tenant). Only
    then upgrade Midaz; keep `legacy` throughout both rollouts.
 2. Follow the [fees migration guide](https://docs.lerian.studio/en/products/midaz/fees/fees-migration-guide)
