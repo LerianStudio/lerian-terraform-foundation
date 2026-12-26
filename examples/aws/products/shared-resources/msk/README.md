@@ -84,18 +84,9 @@ itself, outside Terraform — the module creates one user.
 
 ---
 
-## Open item: `STREAMING_BROKERS` does not exist in the chart
+## Broker list
 
-Unlike the other four datastores in this tier, **there is currently no chart
-variable that carries a Kafka broker address.** The midaz chart (8.7.0,
-appVersion 3.8.0) defines exactly three streaming variables:
-`STREAMING_ENABLED`, `STREAMING_SASL_PASSWORD` and `STREAMING_TLS_CA_CERT`.
-
-Until the chart grows one, the bootstrap list has to be injected through
-`ledger.extraEnvVars` / `crm.extraEnvVars`. The `helm_values` output emits
-`STREAMING_BROKERS` anyway, under the name the module README already uses, so
-that the day the chart adds it the wiring is a rename rather than a discovery
-exercise.
+For Midaz, put the bootstrap list in the chart's `global.streaming.brokers`.
 
 ---
 

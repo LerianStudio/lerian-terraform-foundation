@@ -53,7 +53,7 @@ allowed_cidr_blocks        = []
 # "Cannot find version 16.3 for postgres".
 #
 # database_name is the INITIAL database only. midaz needs two logical databases,
-# onboarding and transaction; the application migration creates the second one.
+# onboarding and transaction: create both before the Helm install.
 ################################################################################
 
 engine_version       = "16"

@@ -102,8 +102,8 @@ is no perpetual diff.
 ## Two logical databases, one instance
 
 midaz runs `onboarding` and `transaction` on the same instance. RDS creates
-exactly one database at provisioning time (`database_name`, default `midaz`); the
-second is created by the application migration.
+exactly one database at provisioning time (`database_name`, default `midaz`):
+create `onboarding` and `transaction` before the Helm install.
 
 That is why `helm_values` does **not** emit `DB_ONBOARDING_NAME` or
 `DB_TRANSACTION_NAME` — Terraform does not know them and must not guess. The

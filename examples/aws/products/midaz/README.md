@@ -9,7 +9,7 @@ products follow. Four independent root stacks, one per datastore:
 examples/aws/products/midaz/
 ├── postgres/     -> _modules/postgres-rds         midaz-{env}-postgres
 ├── documentdb/   -> _modules/mongodb-documentdb   midaz-{env}-docdb
-├── valkey/       -> _modules/valkey-elasticache   midaz-{env}-valkey
+├── valkey/       -> _modules/valkey-elasticache   midaz-{env}-valkey   (existing installations only)
 └── rabbitmq/     -> _modules/rabbitmq-amazonmq    midaz-{env}-rabbitmq
 ```
 
@@ -29,19 +29,19 @@ midaz:
   redpanda:   yes   # optional, default off (STREAMING_ENABLED)
 ```
 
-All four are hard dependencies. Each one is a `Chart.yaml` dependency of the
-midaz chart with a `condition`, which means the chart ships a bundled in-cluster
-copy by default and expects you to turn it off when a managed service exists:
+All four are hard dependencies, and the midaz chart ships an in-cluster copy of
+each, on by default. Turn off the three that the stacks here replace, and
+[keep its Valkey](#valkey-keep-the-one-in-the-chart):
 
 | Chart dependency | Version | Repository | Turn off with |
 |---|---|---|---|
 | `postgresql` | 16.3.5 | charts.bitnami.com/bitnami | `postgresql.enabled: false` + `postgresql.external: true` |
 | `mongodb` | 16.4.0 | charts.bitnami.com/bitnami | `mongodb.enabled: false` + `mongodb.external: true` |
-| `valkey` | 2.4.7 | registry-1.docker.io/bitnamicharts | `valkey.enabled: false` + `valkey.external: true` |
+| `valkey` | 2.4.7 | registry-1.docker.io/bitnamicharts | leave it on (new installation) |
 | `rabbitmq` | 2.1.11 | groundhog2k.github.io/helm-charts | `rabbitmq.enabled: false` |
 
 > `rabbitmq` has **no** `external` key in the chart's `values.yaml` — `enabled:
-> false` is the whole switch. The other three have both, and both matter:
+> false` is the whole switch. `postgresql` and `mongodb` have both, and both matter:
 > `enabled` controls whether the subchart is deployed, `external` controls
 > whether passwords come from the subchart's Secret or from the chart's own.
 
@@ -68,12 +68,7 @@ If streaming is turned on:
    following exactly the shape of the four below, with
    `mode = "dedicated"`.
 
-> **Open item before either path works.** `STREAMING_BROKERS` **does not exist in
-> the midaz chart**. The only streaming variables it defines are
-> `STREAMING_ENABLED`, `STREAMING_SASL_PASSWORD` and `STREAMING_TLS_CA_CERT`.
-> There is currently no chart variable that carries a broker address, so the
-> bootstrap list has to be injected through `ledger.extraEnvVars` /
-> `crm.extraEnvVars` until the chart grows one. Verified against chart 8.7.0.
+Either way, put the bootstrap list in `global.streaming.brokers`.
 
 ---
 
@@ -165,7 +160,7 @@ no hardcoded host for a CNAME to protect. Every root therefore exports
 2. examples/aws/infra-base/vpc           -> lerian-{env}-vpc
 3. examples/aws/infra-base/eks           -> lerian-{env}-eks
 4. examples/aws/products/shared-resources/*  -> shared-{env}-*   (OPTIONAL, only for mode = "shared")
-5. products/midaz/{postgres,documentdb,valkey,rabbitmq}   <- in any order, in parallel
+5. products/midaz/{postgres,documentdb,rabbitmq}   <- in any order, in parallel
 6. helm upgrade --install midaz ...
 ```
 
@@ -186,7 +181,7 @@ the shared datastore by name and fails the plan if it is not there yet. A
 in `products/shared-resources/*` requires the cluster, for the same
 `check "eks_node_security_group_resolved"` reason as above.
 
-The four roots in step 5 have **no dependency on each other**. Separate state
+The three roots in step 5 have **no dependency on each other**. Separate state
 files, separate locks, separate blast radius — run them in parallel.
 
 ---
@@ -251,16 +246,12 @@ terraform plan  -var-file=envs/dev.tfvars -out=tfplan
 terraform apply tfplan
 ```
 
-The other three, same shape:
+The other two, same shape:
 
 ```bash
 cd examples/aws/products/midaz/documentdb
 terraform init -backend-config=../../../backend/dev.hcl \
   -backend-config="key=aws/products/midaz/documentdb/terraform.tfstate"
-
-cd examples/aws/products/midaz/valkey
-terraform init -backend-config=../../../backend/dev.hcl \
-  -backend-config="key=aws/products/midaz/valkey/terraform.tfstate"
 
 cd examples/aws/products/midaz/rabbitmq
 terraform init -backend-config=../../../backend/dev.hcl \
@@ -273,7 +264,6 @@ State keys:
 |---|---|
 | postgres | `aws/products/midaz/postgres/terraform.tfstate` |
 | documentdb | `aws/products/midaz/documentdb/terraform.tfstate` |
-| valkey | `aws/products/midaz/valkey/terraform.tfstate` |
 | rabbitmq | `aws/products/midaz/rabbitmq/terraform.tfstate` |
 
 `*.tfvars` is gitignored; `*.tfvars-example` is not. Copy, then edit.
@@ -288,7 +278,6 @@ With `mode = "dedicated"` and `environment = "dev"`:
 |---|---|---|
 | postgres | `midaz-dev-postgres` (RDS) | `midaz-dev-postgres/password` |
 | documentdb | `midaz-dev-docdb` (DocumentDB) | `midaz-dev-docdb/password` |
-| valkey | `midaz-dev-valkey` (ElastiCache) | `midaz-dev-valkey/auth-token` |
 | rabbitmq | `midaz-dev-rabbitmq-single` (AmazonMQ) | `midaz-dev-rabbitmq/password` |
 
 The AWS suffix is `docdb` and the chart variables say `MONGO`. Intentional —
@@ -314,8 +303,26 @@ cd examples/aws/products/midaz/postgres
 terraform output -json helm_values | jq
 ```
 
-Verified against midaz chart **8.7.0** (appVersion 3.8.0),
-`templates/ledger/configmap.yaml` and `templates/crm/configmap.yaml`.
+Install chart **11.11.1**. The minimum is 10.0.3: earlier versions give Valkey no
+volume and evict its keys. To upgrade an existing release, follow the chart's
+[UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
+your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
+
+The ledger Secret is yours: set `ledger.useExistingSecret: true` and
+`ledger.existingSecretName`. Besides the tables below, set:
+
+| Where | Key | Value |
+|---|---|---|
+| `ledger.configmap` | `HOST`, `USER` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*` |
+| the ledger Secret | `MONGO_CRM_PASSWORD`, `MONGO_FEES_PASSWORD` | the documentdb secret |
+| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | yours, the second as 64 hex characters: they protect holder data, so keep them |
+| the ledger Secret | `LICENSE_KEY` | from Lerian |
+| `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token |
+| `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
+| the RDS instance | the databases `onboarding` and `transaction` | create them before the install |
+
+Any other `global.env.name` than `production` lets the ledger run with **no
+authentication**: evaluation only.
 
 Everything except the `MONGO_*` unsuffixed block lands on **`ledger.configmap`**.
 There is no separate onboarding deployment and no separate transaction
@@ -327,24 +334,21 @@ deployment — the ledger container is unified and carries both variable sets.
 |---|---|
 | `endpoint` | `DB_ONBOARDING_HOST`, `DB_TRANSACTION_HOST` |
 | `port` | `DB_ONBOARDING_PORT`, `DB_TRANSACTION_PORT` |
-| `username` | `DB_ONBOARDING_USER`, `DB_TRANSACTION_USER` |
+| `username` | `DB_ONBOARDING_USER`, `DB_TRANSACTION_USER`, `DB_ONBOARDING_REPLICA_USER`, `DB_TRANSACTION_REPLICA_USER` |
 | `replica_endpoint` (or the primary when there is no replica) | `DB_ONBOARDING_REPLICA_HOST`, `DB_TRANSACTION_REPLICA_HOST` |
-| `secret_name` → External Secrets | `DB_ONBOARDING_PASSWORD`, `DB_TRANSACTION_PASSWORD` |
+| `secret_name` → External Secrets | `DB_ONBOARDING_PASSWORD`, `DB_TRANSACTION_PASSWORD`, `DB_ONBOARDING_REPLICA_PASSWORD`, `DB_TRANSACTION_REPLICA_PASSWORD` |
 
 There is **no plain `DB_HOST` / `DB_PORT`** on the application containers — those
 names exist only inside the chart's bootstrap Jobs. Do not wire them.
 
 `DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME` are **not** emitted. RDS creates a
-single initial database (`database_name`, default `midaz`); the second logical
-database is created by the application migration, so Terraform does not know
-these values and must not guess them. The chart defaults are `onboarding` and
-`transaction`.
+single initial database (`database_name`, default `midaz`), and the application
+migration creates no database. The chart defaults are `onboarding` and
+`transaction`: create both before the install.
 
-The `REPLICA_*` variables are always emitted, pointed at the primary when no read
-replica exists. The chart's own default for them is
-`midaz-postgresql-replication`, a subchart service that stops existing the moment
-`postgresql.enabled` is false — leaving them unset breaks the ledger's second
-connection pool.
+The replica host and port are always emitted, and point at the primary when there is no
+read replica. Set the replica user and password too: the ledger does not start without
+them.
 
 ### documentdb → `ledger.configmap` (and `crm.configmap`)
 
@@ -382,27 +386,36 @@ default). It is emitted regardless so turning CRM on needs no second lookup.
 `reader_endpoint` is published but unused — the chart has no read-only Mongo
 variable today.
 
-### valkey → `ledger.configmap`
+### Valkey: keep the one in the chart
 
-| Terraform | Chart env var |
-|---|---|
-| `"${endpoint}:${port}"` | `REDIS_HOST` |
-| derived from `transit_encryption_mode` | `REDIS_TLS` |
-| `redis_db_index` | `REDIS_DB` |
-| `endpoint` / `port`, split | `MULTI_TENANT_REDIS_HOST` / `MULTI_TENANT_REDIS_PORT` |
-| `secret_name` → External Secrets | `REDIS_PASSWORD` |
+**Already on ElastiCache?** Do not switch by following this page: see
+[`valkey/`](valkey/README.md).
 
-**`REDIS_HOST` carries `host:port`, not a host.** The chart removed `REDIS_PORT`
-in chart 3.0 and requires the port inline. Emitting a bare hostname produces a
-ledger that dials port 0. The `MULTI_TENANT_*` pair is the exception and stays
-split.
+For a new installation, set no `valkey.enabled`, `valkey.external` or `REDIS_HOST`: the
+ledger then uses the chart's Valkey, with a password the chart generates. With
+`global.cloud: aws`, also set `ledger.configmap.REDIS_TLS: "false"`.
 
-`REDIS_TLS` reports whether TLS is **required**, not whether it is available.
-`transit_encryption_mode = "preferred"` means ElastiCache accepts TLS and
-plaintext alike and the chart connects in plaintext, so `preferred` reports
-`"false"`. Only `"required"` reports `"true"`.
+Midaz keeps in Valkey balances that are not in PostgreSQL yet, idempotency keys and
+open fee debts. The chart's Valkey evicts nothing and writes each change to its volume
+before it answers. ElastiCache can do both only in cluster mode, which the default
+Midaz engine refuses: after a failover, confirmed operations can be missing from the
+balance, a fee debt can disappear and a repeated request can be posted twice.
 
-`REDIS_USER` / `REDIS_USERNAME` do not exist in the chart, in any form.
+Before the install:
+
+- Create a [default StorageClass](../../infra-base/eks/README.md#the-default-storageclass),
+  with `Retain` in `prd`. The cluster has none, and the 8 GB volume waits for it.
+- Size it: the default 640 MB holds about 150 approvals per second
+  ([rule](https://github.com/LerianStudio/helm/blob/main/charts/midaz/README.md#valkey)).
+- With Argo CD, which renders a new password at every sync, set
+  `valkey.auth.existingSecret` to a Secret of yours with the key `valkey-password`.
+
+You accept one pod in one Availability Zone, which you size and operate. Midaz posts
+nothing until the pod is back. That can take more than ten minutes when a node dies and
+AWS does not confirm it: by default Kubernetes waits 5 minutes before it moves the pod
+and 6 more before it releases the volume (not measured). If the volume is lost, what
+only Valkey held is lost. The volume stays in its zone, so the new pod needs a node
+with free capacity there.
 
 ### rabbitmq → `ledger.configmap`
 
@@ -410,19 +423,14 @@ plaintext alike and the chart connects in plaintext, so `preferred` reports
 |---|---|
 | `endpoint` | `RABBITMQ_HOST` |
 | `port` (5671) | `RABBITMQ_PORT_HOST` |
-| `console_port` (443) | `RABBITMQ_PORT_AMQP` |
 | literal `"amqps"` | `RABBITMQ_URI` |
-| literal `"https"` | `RABBITMQ_PROTOCOL` |
-| `admin_username` | `RABBITMQ_DEFAULT_USER` |
-| `secret_name` → External Secrets | `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
+| `admin_username`, `secret_name` | `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS`: the admin login of the Job below |
 
-**The two port variables are named backwards in the chart.** Not a typo above —
-`RABBITMQ_PORT_HOST` is the AMQP(S) port and `RABBITMQ_PORT_AMQP` is the
-management HTTP port. The ledger's init container reads them that way.
+`RABBITMQ_PORT_HOST` is the AMQPS port. `helm_values` also emits `RABBITMQ_PORT_AMQP`
+and `RABBITMQ_PROTOCOL`, which this chart ignores.
 
-`RABBITMQ_URI` and `RABBITMQ_PROTOCOL` are **schemes**, not URIs. `amqps` is
-mandatory: AmazonMQ for RabbitMQ publishes no plaintext AMQP listener, so the
-chart default `amqp` cannot connect at all.
+`RABBITMQ_URI` is a **scheme**, not a URI. `amqps` is mandatory: AmazonMQ for RabbitMQ
+publishes no plaintext AMQP listener, so the chart default `amqp` cannot connect at all.
 
 **`RABBITMQ_HOST` is the raw broker host**, always, with no switch to flip. The
 client speaks AMQPS and the broker certificate covers `*.mq.{region}.on.aws`
@@ -431,10 +439,15 @@ changes `RABBITMQ_HOST` and is therefore a Helm values change — regenerated by
 `terraform output`, so nothing is hardcoded, but the release has to be
 re-rendered.
 
-`RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` are marked `required` by the
-chart and fail the install when empty — wire them before the first release. The
-module creates one broker user; a separate consumer user is created on the broker
-itself, outside Terraform.
+Terraform creates only the admin user. The ledger does not start until the users
+`transaction` and `consumer` and the queues exist. Set
+`global.externalRabbitmqDefinitions.enabled: true` and the chart creates them with a Job:
+
+- `connection`: `protocol: https`, `host`: the `endpoint` output, `port: "443"`,
+  `portAmqp: "5671"`.
+- `rabbitmqAdminLogin`: the admin login.
+- `appCredentials`: two passwords of your choice. Give the ledger the same ones as
+  `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS`, and set no `RABBITMQ_DEFAULT_USER`.
 
 ### Turning the subcharts off
 
@@ -445,17 +458,15 @@ postgresql:
 mongodb:
   enabled:  false
   external: true
-valkey:
-  enabled:  false
-  external: true
 rabbitmq:
   enabled:  false     # no `external` key exists for this one
+# valkey stays on. A release on ElastiCache keeps its own values: see valkey/README.md
 ```
 
 Leaving a subchart enabled alongside its managed counterpart deploys an
-in-cluster database nobody talks to, and — for postgres, mongodb and valkey —
-keeps password resolution pointed at the subchart's Secret instead of the chart's
-own, so the credentials Terraform wrote are silently ignored.
+in-cluster database nobody talks to. For postgres and mongodb it also keeps password
+resolution pointed at the subchart's Secret instead of the chart's own, so the
+credentials Terraform wrote are silently ignored.
 
 ---
 
@@ -469,17 +480,10 @@ the chart consumes.
 |---|---|---|
 | postgres | `midaz-{env}-postgres/password` | `shared-{env}-postgres/password` |
 | documentdb | `midaz-{env}-docdb/password` | `shared-{env}-docdb/password` |
-| valkey | `midaz-{env}-valkey/auth-token` | `shared-{env}-valkey/auth-token` |
 | rabbitmq | `midaz-{env}-rabbitmq/password` | `shared-{env}-rabbitmq/password` |
 
 The shared secret names carry no topology suffix, so the RabbitMQ one resolves
 whether the shared broker is `-single` or `-cluster`.
-
-The Valkey auth token is generated and stored whether or not ElastiCache enforces
-it. `auth_token_enabled` is `false` in every environment because the midaz chart
-has no Valkey AUTH client configuration yet — turning it on without that change
-locks every consumer out. Documented as a known gap in
-`valkey/envs/prd.tfvars-example`.
 
 ---
 
@@ -490,10 +494,10 @@ Approximate `us-east-1` on-demand, `mode = "dedicated"`, minimum sizing:
 | Stack | Sizing | ~USD/month |
 |---|---|---|
 | postgres | `db.t4g.micro`, 20 GB | 15 |
-| valkey | `cache.t4g.micro`, 1 node | 12 |
+| Valkey | the chart's: 8 GB of `gp3`, plus 0.5 vCPU and 1 GiB of the cluster | 1 |
 | rabbitmq | `mq.m7g.medium`, SINGLE_INSTANCE | 100 |
 | documentdb | `db.t3.medium`, 1 instance | 60 |
-| **total** | | **~190** |
+| **total** | | **~175** |
 
 *These are estimates. Price them against your own AWS Pricing Calculator before
 committing to a size.*

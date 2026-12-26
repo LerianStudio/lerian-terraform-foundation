@@ -67,7 +67,7 @@ variable "authorization_mode" {
 }
 
 variable "durable_writes" {
-  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. For a new instance only: on an existing one the API refuses the two changes in one request"
+  description = "true turns eviction off and writes every change to disk before answering, which Midaz needs. On an existing instance make both changes by hand first: the API refuses them in one request"
   type        = bool
   default     = false
 }
