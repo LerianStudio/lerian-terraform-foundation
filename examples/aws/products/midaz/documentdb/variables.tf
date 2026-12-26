@@ -122,7 +122,7 @@ variable "allow_vpc_cidr_ingress" {
 ################################################################################
 
 variable "master_username" {
-  description = "Master username of the cluster. Feeds MONGO_ONBOARDING_USER / MONGO_TRANSACTION_USER. Deliberately NOT marked sensitive at this level: the module marks its own copy sensitive, and reading it back through that output would redact the whole helm_values map and defeat the handoff. In mode = \"shared\" this is therefore the value the CALLER declares, not a read of the shared cluster — keep it equal to the shared tier's master username (both default to \"docdbadmin\")."
+  description = "Master username of the cluster. Feeds MONGO_ROOT_USER, the login of the chart's bootstrap Job, not the ledger's own user. Deliberately NOT marked sensitive at this level: the module marks its own copy sensitive, and reading it back through that output would redact the whole helm_values map and defeat the handoff. In mode = \"shared\" this is therefore the value the CALLER declares, not a read of the shared cluster; keep it equal to the shared tier's master username (both default to \"docdbadmin\")."
   type        = string
   default     = "docdbadmin"
 }

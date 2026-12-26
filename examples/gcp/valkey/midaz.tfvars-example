@@ -5,8 +5,8 @@ region        = "us-central1"
 
 # Memory and replication settings
 # With 0 replicas, a node failure stops Midaz for minutes, until Google replaces the
-# node. With 1 to 5 it stops for seconds, but the promoted replica may have missed
-# confirmed writes. See ../README.md.
+# node, and an outage of the zone erases the data. With 1 to 5 it stops for seconds, but
+# the promoted replica may have missed confirmed writes. See ../README.md.
 replica_count  = 0
 
 # Network configuration

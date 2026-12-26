@@ -73,7 +73,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the admin password; it carries no topology suffix. This is the value an External Secrets Operator ExternalSecret references to populate RABBITMQ_DEFAULT_PASS and RABBITMQ_CONSUMER_PASS."
+  description = "Name of the Secrets Manager secret holding the admin password; it carries no topology suffix. An External Secrets Operator ExternalSecret references it to populate RABBITMQ_ADMIN_PASS, the login of the chart's bootstrap Job. It is not the ledger's password: RABBITMQ_DEFAULT_PASS and RABBITMQ_CONSUMER_PASS belong to the users that Job creates."
   value       = module.rabbitmq.secret_name
 }
 
@@ -159,9 +159,8 @@ output "admin_username" {
 #                     which is correct for 443.
 #
 # NOT emitted here, on purpose:
-#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS — read from secret_name by
-#     External Secrets. The chart marks both `required` and fails the install when
-#     they are empty, so they must be wired before the first release.
+#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS: chosen by the operator for the
+#     two users below. secret_name holds the administrator's password, not these.
 #   RABBITMQ_VHOST — AmazonMQ creates the default "/" vhost, but which vhost the
 #     ledger should use is a chart decision, and the chart default is "".
 #   RABBITMQ_DEFAULT_USER / RABBITMQ_CONSUMER_USER — the module creates ONE broker

@@ -42,6 +42,12 @@ major_engine_version = "16"
 database_name        = "midaz"
 username             = "postgres"
 
+# Midaz needs 512: see max_locks_per_transaction in products/midaz/README.md. An instance
+# that already runs takes it after a reboot, the replica first.
+parameters = [
+  { name = "max_locks_per_transaction", value = "512", apply_method = "pending-reboot" },
+]
+
 ################################################################################
 # Sizing — db.m7g.large, Multi-AZ
 ################################################################################

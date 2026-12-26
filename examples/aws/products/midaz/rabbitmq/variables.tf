@@ -210,7 +210,7 @@ variable "host_instance_type" {
 }
 
 variable "mq_admin_user" {
-  description = "Administrator username of the broker. Feeds RABBITMQ_DEFAULT_USER / RABBITMQ_CONSUMER_USER unless separate users are created on the broker outside Terraform. Deliberately NOT marked sensitive at this level: the module marks its own copy sensitive, and reading it back through that output would redact the whole helm_values map. In mode = \"shared\" this is therefore the value the CALLER declares, not a read of the shared broker — keep it equal to the shared tier's admin user (both default to \"rabbitmqadmin\")."
+  description = "Administrator username of the broker. Feeds RABBITMQ_ADMIN_USER, the login of the chart's bootstrap Job, not RABBITMQ_DEFAULT_USER or RABBITMQ_CONSUMER_USER: that Job creates those two. Deliberately NOT marked sensitive at this level: the module marks its own copy sensitive, and reading it back through that output would redact the whole helm_values map. In mode = \"shared\" this is therefore the value the CALLER declares, not a read of the shared broker; keep it equal to the shared tier's admin user (both default to \"rabbitmqadmin\")."
   type        = string
   default     = "rabbitmqadmin"
 }

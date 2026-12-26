@@ -165,7 +165,7 @@ variable "major_engine_version" {
 }
 
 variable "database_name" {
-  description = "Name of the initial database created on the instance. midaz runs TWO logical databases on it, onboarding and transaction (see DB_ONBOARDING_NAME / DB_TRANSACTION_NAME in the chart); RDS creates exactly one at provisioning time, so the second is created by the application migration, not by Terraform."
+  description = "Name of the initial database created on the instance. midaz runs TWO logical databases on it, onboarding and transaction (see DB_ONBOARDING_NAME / DB_TRANSACTION_NAME in the chart); RDS creates only this one, and the chart's bootstrap Job creates those two."
   type        = string
   default     = "midaz"
 }

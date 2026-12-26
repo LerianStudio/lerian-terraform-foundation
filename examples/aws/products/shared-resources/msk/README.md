@@ -79,14 +79,15 @@ A shared Kafka cluster is **one topic namespace**, one set of ACLs and one
 retention budget. `auto_create_topics_enable` stays `false` so a collision is
 impossible to create by accident: the Lerian charts create their topics
 explicitly from an ArgoCD PreSync `rpk` job, versioned with the service that
-owns them. Per-product SCRAM users and ACLs are created against the cluster
+owns them. Midaz creates its own two at boot. Per-product SCRAM users and ACLs are created against the cluster
 itself, outside Terraform — the module creates one user.
 
 ---
 
 ## Broker list
 
-For Midaz, put the bootstrap list in the chart's `global.streaming.brokers`.
+For Midaz, the brokers alone are not enough: set TLS and SASL too, as in
+[the midaz page](../../midaz/README.md#streaming--msk-is-deliberately-absent).
 
 ---
 

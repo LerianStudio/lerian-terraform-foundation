@@ -68,7 +68,11 @@ If streaming is turned on:
    following exactly the shape of the four below, with
    `mode = "dedicated"`.
 
-Either way, put the bootstrap list in `global.streaming.brokers`.
+Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.streaming`:
+`enabled: true`, `brokers` (the `endpoint` output), `tlsEnabled: "true"`,
+`saslMechanism: SCRAM-SHA-512` and `saslUsername` (the stack's `scram_username`, `lerian`).
+Copy the `password` of the stack's secret to the ledger Secret as
+`STREAMING_SASL_PASSWORD`. The ledger creates its own two topics.
 
 ---
 
@@ -303,23 +307,22 @@ cd examples/aws/products/midaz/postgres
 terraform output -json helm_values | jq
 ```
 
-Install chart **11.11.1**. The minimum is 10.0.3: earlier versions give Valkey no
-volume and evict its keys. To upgrade an existing release, follow the chart's
+Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`). The
+minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
 
 The ledger Secret is yours: set `ledger.useExistingSecret: true` and
-`ledger.existingSecretName`. Besides the tables below, set:
+`ledger.existingSecretName`. Besides the sections below, set:
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` | `HOST`, `USER` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*` |
-| the ledger Secret | `MONGO_CRM_PASSWORD`, `MONGO_FEES_PASSWORD` | the documentdb secret |
-| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | yours, the second as 64 hex characters: they protect holder data, so keep them |
+| `ledger.configmap` | `HOST` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*` |
+| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the exact values in use, which a release with `crm.enabled: true` has in its CRM Secret; with other values the holders already stored cannot be read |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token |
 | `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
-| the RDS instance | the databases `onboarding` and `transaction` | create them before the install |
+| the RDS instance | `max_locks_per_transaction` = `512` | already in `parameters` of the postgres tfvars examples; with the default 64 the daily partition Job [starts to fail after some months](https://github.com/LerianStudio/helm/blob/main/charts/midaz/docs/UPGRADE-11.11.1.md). An instance that already runs takes it after a reboot, the replica first |
 
 Any other `global.env.name` than `production` lets the ledger run with **no
 authentication**: evaluation only.
@@ -328,27 +331,44 @@ Everything except the `MONGO_*` unsuffixed block lands on **`ledger.configmap`**
 There is no separate onboarding deployment and no separate transaction
 deployment — the ledger container is unified and carries both variable sets.
 
+### Users: created by the chart
+
+The administrators that Terraform creates are not for the ledger. Three Jobs of the chart
+log in as them and create the databases `onboarding` and `transaction`, the user `midaz` in
+PostgreSQL and DocumentDB, and the users and queues of RabbitMQ. For each key, set
+`enabled: true`, `connection.host` to the stack's `endpoint` and both `useExistingSecret.name`:
+
+| Under `global` | Admin Secret, from `secret_name` | Ledger Secret, passwords you choose |
+|---|---|---|
+| `externalPostgresDefinitions` | `postgresAdminLogin`: `DB_USER_ADMIN`, `DB_ADMIN_PASSWORD` | `midazCredentials`: `DB_PASSWORD_MIDAZ` |
+| `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz`), `MONGO_APP_PASSWORD` |
+| `externalRabbitmqDefinitions` | `rabbitmqAdminLogin`: `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS` | `appCredentials`: `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
+
+- Keep two Secrets: the ledger pod loads every key of its own.
+- In the ledger Secret, repeat the first password in `DB_ONBOARDING_PASSWORD`,
+  `DB_TRANSACTION_PASSWORD` and their `_REPLICA_` pairs, and the second in the
+  `MONGO_*_PASSWORD` of `ONBOARDING`, `TRANSACTION`, `CRM` and `FEES`. Set no user in
+  `ledger.configmap`: the chart defaults are these users.
+- Run the first install without `--wait`: Helm would wait for a ledger that needs the Jobs.
+- A release whose ledger already logs in as the administrator keeps that login, without the
+  first two Jobs: `midaz` has no rights on tables that another user created.
+
 ### postgres → `ledger.configmap`
 
 | Terraform | Chart env var |
 |---|---|
 | `endpoint` | `DB_ONBOARDING_HOST`, `DB_TRANSACTION_HOST` |
 | `port` | `DB_ONBOARDING_PORT`, `DB_TRANSACTION_PORT` |
-| `username` | `DB_ONBOARDING_USER`, `DB_TRANSACTION_USER`, `DB_ONBOARDING_REPLICA_USER`, `DB_TRANSACTION_REPLICA_USER` |
 | `replica_endpoint` (or the primary when there is no replica) | `DB_ONBOARDING_REPLICA_HOST`, `DB_TRANSACTION_REPLICA_HOST` |
-| `secret_name` → External Secrets | `DB_ONBOARDING_PASSWORD`, `DB_TRANSACTION_PASSWORD`, `DB_ONBOARDING_REPLICA_PASSWORD`, `DB_TRANSACTION_REPLICA_PASSWORD` |
 
 There is **no plain `DB_HOST` / `DB_PORT`** on the application containers — those
 names exist only inside the chart's bootstrap Jobs. Do not wire them.
 
-`DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME` are **not** emitted. RDS creates a
-single initial database (`database_name`, default `midaz`), and the application
-migration creates no database. The chart defaults are `onboarding` and
-`transaction`: create both before the install.
+`DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME` are **not** emitted: the chart defaults,
+`onboarding` and `transaction`, are the databases its Job creates.
 
 The replica host and port are always emitted, and point at the primary when there is no
-read replica. Set the replica user and password too: the ledger does not start without
-them.
+read replica. The ledger does not start without the replica passwords.
 
 ### documentdb → `ledger.configmap` (and `crm.configmap`)
 
@@ -356,10 +376,8 @@ them.
 |---|---|
 | `endpoint` | `MONGO_ONBOARDING_HOST`, `MONGO_TRANSACTION_HOST`, `MONGO_HOST` |
 | `port` | `MONGO_ONBOARDING_PORT`, `MONGO_TRANSACTION_PORT`, `MONGO_PORT` |
-| `master_username` | `MONGO_ONBOARDING_USER`, `MONGO_TRANSACTION_USER`, `MONGO_USER` |
 | literal `"mongodb"` | `MONGO_ONBOARDING_URI`, `MONGO_TRANSACTION_URI`, `MONGO_URI` |
 | derived from `documentdb_tls` | `MONGO_*_PARAMETERS` |
-| `secret_name` → External Secrets | `MONGO_ONBOARDING_PASSWORD`, `MONGO_TRANSACTION_PASSWORD` |
 
 `MONGO_*_URI` is **not** a connection string — the chart uses it for the scheme
 alone and the application assembles the URI from the surrounding variables.
@@ -374,7 +392,8 @@ default, so omitting it makes every write fail. `tls=true` is appended when
 **TLS caveat.** `MONGO_*_HOST` is always the raw `endpoint` — the
 `*.docdb.amazonaws.com` name the cluster certificate actually covers — so
 turning TLS on changes nothing about the host, only whether `tls=true` is
-appended to `MONGO_*_PARAMETERS`. What still has to land first is the chart
+appended to `MONGO_*_PARAMETERS`. The chart's Job then needs `tls.enabled: true` under
+`global.externalMongoDefinitions`. What still has to land first is the chart
 mounting the global RDS CA bundle into `MONGO_*_TLS_CA_CERT`, which Terraform
 cannot distribute. TLS is currently `"disabled"` in all three environments,
 matching `products/shared-resources/documentdb` — documented as a known gap in
@@ -405,17 +424,28 @@ Before the install:
 
 - Create a [default StorageClass](../../infra-base/eks/README.md#the-default-storageclass),
   with `Retain` in `prd`. The cluster has none, and the 8 GB volume waits for it.
-- Size it: the default 640 MB holds about 150 approvals per second
-  ([rule](https://github.com/LerianStudio/helm/blob/main/charts/midaz/README.md#valkey)).
+- Size it by [the chart's rule](https://github.com/LerianStudio/helm/blob/main/charts/midaz/README.md#valkey):
+  a full Valkey refuses writes. The default 640 MB holds about 150 approvals per second at the
+  default `X-TTL` with few balances; about 600,000 balances used in a day fill it alone.
 - With Argo CD, which renders a new password at every sync, set
   `valkey.auth.existingSecret` to a Secret of yours with the key `valkey-password`.
 
 You accept one pod in one Availability Zone, which you size and operate. Midaz posts
-nothing until the pod is back. That can take more than ten minutes when a node dies and
-AWS does not confirm it: by default Kubernetes waits 5 minutes before it moves the pod
-and 6 more before it releases the volume (not measured). If the volume is lost, what
-only Valkey held is lost. The volume stays in its zone, so the new pod needs a node
-with free capacity there.
+nothing until the pod is back. If the volume is lost, what only Valkey held is lost. The
+volume stays in its zone, so the new pod needs a node with free capacity there.
+
+When a node stops answering and AWS does not replace it, the pod does not come back by
+itself: the volume stays attached to that node, which may still write to it. Act in
+[this order](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/#non-graceful-node-shutdown):
+
+1. Stop its EC2 instance and confirm that the state is `stopped` or `terminated`.
+2. If the node is still listed, run `kubectl taint nodes <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute`.
+   If it is no longer listed, wait: Kubernetes releases the volume by itself.
+3. Remove the taint if that same node comes back.
+
+[Node auto repair](https://docs.aws.amazon.com/eks/latest/userguide/node-repair.html), off
+by default, replaces a node that is not Ready for 30 minutes. Terraform does not undo it:
+`aws eks update-nodegroup-config --cluster-name <cluster> --nodegroup-name <group> --node-repair-config enabled=true`
 
 ### rabbitmq → `ledger.configmap`
 
@@ -424,7 +454,6 @@ with free capacity there.
 | `endpoint` | `RABBITMQ_HOST` |
 | `port` (5671) | `RABBITMQ_PORT_HOST` |
 | literal `"amqps"` | `RABBITMQ_URI` |
-| `admin_username`, `secret_name` | `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS`: the admin login of the Job below |
 
 `RABBITMQ_PORT_HOST` is the AMQPS port. `helm_values` also emits `RABBITMQ_PORT_AMQP`
 and `RABBITMQ_PROTOCOL`, which this chart ignores.
@@ -439,15 +468,9 @@ changes `RABBITMQ_HOST` and is therefore a Helm values change — regenerated by
 `terraform output`, so nothing is hardcoded, but the release has to be
 re-rendered.
 
-Terraform creates only the admin user. The ledger does not start until the users
-`transaction` and `consumer` and the queues exist. Set
-`global.externalRabbitmqDefinitions.enabled: true` and the chart creates them with a Job:
-
-- `connection`: `protocol: https`, `host`: the `endpoint` output, `port: "443"`,
-  `portAmqp: "5671"`.
-- `rabbitmqAdminLogin`: the admin login.
-- `appCredentials`: two passwords of your choice. Give the ledger the same ones as
-  `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS`, and set no `RABBITMQ_DEFAULT_USER`.
+The ledger does not start until the [chart's Job](#users-created-by-the-chart) has created
+the users `transaction` and `consumer` and the queues. In its `connection`, also set
+`protocol: https`, `port: "443"` and `portAmqp: "5671"`.
 
 ### Turning the subcharts off
 
@@ -472,9 +495,10 @@ credentials Terraform wrote are silently ignored.
 
 ## Secrets
 
-No stack outputs a password. Each one outputs `secret_name` and `secret_arn`; the
-value is read from Secrets Manager by External Secrets Operator into the Secret
-the chart consumes.
+No stack outputs a password. External Secrets Operator reads `secret_name` into the admin
+Secret of the [chart's Jobs](#users-created-by-the-chart). The postgres secret is JSON
+(`username`, `password`). The other two hold only the password: the users are the outputs
+`master_username` and `admin_username`.
 
 | Stack | Secret (dedicated) | Secret (shared) |
 |---|---|---|
