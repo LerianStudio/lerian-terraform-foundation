@@ -84,8 +84,10 @@ before it resizes. Run `aws elasticache modify-replication-group
 --apply-immediately`, wait until the group is `available`, set the same `node_type`
 in the tfvars, then apply.
 
-The group does not write each change to disk, so it does not meet the
-`appendfsync always` requirement of the default Midaz engine.
+**Not for a new Midaz.** The group does not write each change to disk, which the default
+Midaz engine requires: a node failure can lose the last confirmed writes, and a group
+of one node, as in `dev`, loses everything. A Midaz already on it stays: see
+[`midaz/valkey`](../../midaz/valkey/README.md).
 
 ---
 

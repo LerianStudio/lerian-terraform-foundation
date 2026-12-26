@@ -361,15 +361,12 @@ created by `examples/aws/bootstrap`. `backend.tf` is deliberately empty and
 
 Nothing is read with `terraform_remote_state`. A product resolves the shared
 tier by **resource name** and by **Secrets Manager name**, which is what
-`mode = "shared"` does inside each module. A product that shares PostgreSQL and
-Valkey but wants its own DocumentDB sets, in three separate root stacks:
+`mode = "shared"` does inside each module. A product that shares PostgreSQL but
+wants its own DocumentDB sets, in two separate root stacks:
 
 ```hcl
 # products/midaz/postgres/envs/dev.tfvars
 mode = "shared"       # resolves shared-dev-postgres + shared-dev-postgres/password
-
-# products/midaz/valkey/envs/dev.tfvars
-mode = "shared"       # resolves shared-dev-valkey + shared-dev-valkey/auth-token
 
 # products/midaz/documentdb/envs/dev.tfvars
 mode = "dedicated"    # creates midaz-dev-docdb, its own cluster

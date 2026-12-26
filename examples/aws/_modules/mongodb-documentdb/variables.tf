@@ -177,7 +177,7 @@ variable "apply_immediately" {
 }
 
 variable "kms_deletion_window_in_days" {
-  description = "No effect: Terraform never deletes this key. Kept for callers that already set it."
+  description = "Waiting period, in days, of a deletion of this key. A destroy, a replace or a switch to mode = \"shared\" leaves the key in AWS. Removing the module block and applying schedules its deletion with this period."
   type        = number
   default     = 10
 }

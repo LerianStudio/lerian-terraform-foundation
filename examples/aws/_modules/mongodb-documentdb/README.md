@@ -151,7 +151,7 @@ avoids).
 | `skip_final_snapshot` | bool | `true` | `false` for prd. |
 | `deletion_protection` | bool | `false` | `true` for prd. |
 | `apply_immediately` | bool | `false` | Skip the maintenance window. |
-| `kms_deletion_window_in_days` | number | `10` | No effect: a destroy leaves the CMK in AWS. |
+| `kms_deletion_window_in_days` | number | `10` | Waiting period when the module block is removed and applied, which schedules the deletion of the CMK. A destroy leaves the CMK in AWS. |
 
 ### The instance-class floor
 
