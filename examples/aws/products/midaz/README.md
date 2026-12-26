@@ -43,7 +43,8 @@ each, on by default. Turn off the three that the stacks here replace, and
 > `rabbitmq` has **no** `external` key in the chart's `values.yaml` — `enabled:
 > false` is the whole switch. `postgresql` and `mongodb` have both, and both matter:
 > `enabled` controls whether the subchart is deployed, `external` controls
-> whether passwords come from the subchart's Secret or from the chart's own.
+> whether passwords come from the subchart's Secret or the component's, unless
+> an operator's `auth.existingSecret` overrides that choice.
 
 ### Streaming / MSK is deliberately absent
 
@@ -78,9 +79,12 @@ Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. With `crm.enab
 apply the same cleanup to `crm.configmap` and `crm.extraEnvVars`, then explicitly set
 `crm.configmap.STREAMING_ENABLED: "true"` if CRM should publish: CRM does not inherit the
 global enable flag. Copy the `password` of the stack's secret as `STREAMING_SASL_PASSWORD`
-to the ledger Secret and, when CRM streaming is enabled, the CRM Secret. The ledger creates
-its own two topics. Every product on the shared cluster holds `lerian` and can read and
-write them. Option 2 separates them, but Streaming Hub delivers only events from its own
+to the ledger Secret and, when CRM streaming is enabled, the CRM Secret. Enabled Tracer
+inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
+settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
+user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
+The ledger creates its own two topics. Every product on the shared cluster holds `lerian`
+and can read and write them. Option 2 separates them, but Streaming Hub delivers only events from its own
 Kafka cluster: a Midaz on another cluster publishes events the shared hub never sees.
 Products whose events the hub delivers must use the same cluster as that hub.
 
@@ -414,16 +418,33 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
 | `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz` on a new installation), `MONGO_APP_PASSWORD` |
 | `externalRabbitmqDefinitions` | `rabbitmqAdminLogin`: `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS` | `appCredentials`: `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
 
+- Before rotating RDS or DocumentDB, render the ledger, migration Jobs and enabled CRM/Tracer
+  to identify each effective Secret and key. `postgresql.auth.existingSecret` supplies
+  `password` for the ledger primaries and Tracer's `DB_PASSWORD` (runtime and migration),
+  and `replication-password` for the ledger replicas. `mongodb.auth.existingSecret` supplies
+  `mongodb-root-password` for all four ledger `MONGO_*_PASSWORD` values and enabled CRM's
+  `MONGO_PASSWORD`. These references override component Secrets even with the subcharts
+  disabled and `external: true`; one shared key cannot hold independent passwords.
+- For independent logins, first copy every current key and working connection password to
+  separately named external Secrets for the ledger and enabled CRM/Tracer. Set each component's
+  `useExistingSecret: true` and `existingSecretName`, then remove the overriding
+  `postgresql.auth.existingSecret` / `mongodb.auth.existingSecret` references without changing
+  any credentials. Render again to check the intended Secret/key wins over remaining
+  overrides, roll out and verify existing logins before rotating. If deliberately keeping
+  a shared source, retain it and update its effective keys; never rotate an unrelated user
+  by replacing one shared value.
 - Keep each connection's current password. Enabled Jobs run at every upgrade: a changed
   password replaces the one in DocumentDB and RabbitMQ under the running pods, and never
   the one in PostgreSQL. Rotate separately, with callers and workers paused:
   1. When rotating PostgreSQL's existing `midaz` role, connect to the RDS primary as the
      database administrator with `psql` and run `\password midaz`. The bootstrap Job skips
      an existing role; it does not rotate its password.
-  2. Update only Secrets using the rotated user on that datastore: bootstrap, ledger,
-     replicas and CRM where applicable. If enabled Tracer shares the RDS `midaz` role, also
-     update its Secret's `DB_PASSWORD` before its `pre-upgrade` migration hook runs. Update
-     managed external sources and wait for all Secrets to sync before upgrading.
+  2. Update only the effective sources for that datastore/user: bootstrap and component
+     Secrets, or the retained operator Secret's `password`, `replication-password` or
+     `mongodb-root-password` keys as mapped above. Include enabled CRM and Tracer consumers;
+     Tracer's `DB_PASSWORD` must resolve to the new password before its `pre-upgrade`
+     migration hook runs. Update managed external sources and wait for all Secrets to sync
+     before upgrading.
   3. Run a Helm upgrade or Argo CD sync to execute the enabled bootstrap Jobs
      (`post-install,pre-upgrade` / `Sync`); editing a Secret alone runs none. Wait for the Jobs
      to succeed and verify direct access with the application users and new credentials to
@@ -441,17 +462,22 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
   already has a distinct working login, disable the colliding Console Job and keep the
   runtime user, password and existing provisioning unchanged.
   Otherwise, in a separate Console upgrade or sync, target its current cluster, port and
-  TLS settings under `global.externalMongoDefinitions`. Set `consoleCredentials.username`
-  (or `MONGO_APP_USER` in its existing Secret) to a new, unused Console-only user before
-  enabling the Job; do not overwrite another account. Declare `consoleCredentials.roles`
-  for its existing `configmap.MONGODB_DB_NAME`; keep that database. Run the Job with
+  TLS settings under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
+  there to an admin Secret containing that cluster's working `MONGO_ROOT_USER` and
+  `MONGO_ROOT_PASSWORD`. Set `consoleCredentials.useExistingSecret.name` to a separate app
+  Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`
+  (or set `consoleCredentials.username` and `consoleCredentials.password`) before enabling
+  the Job; do not overwrite another account. Declare `consoleCredentials.roles` for its
+  existing `configmap.MONGODB_DB_NAME`; keep that database. Run the Job with
   `global.externalMongoDefinitions.enabled: true` while the Console keeps its current login.
   After it succeeds, set `configmap.MONGODB_USER` to the new user and the Console Secret's
   `MONGODB_PASS` to the Job's `MONGO_APP_PASSWORD` (`consoleCredentials.password` without an
   existing Secret), then roll out and verify Console access. Finish before Midaz runs its
   MongoDB Job (`post-install,pre-upgrade` / `Sync`), which replaces the old user's password
   and roles. The Console Job runs `post-install,post-upgrade` / `PostSync`: switching the
-  runtime login before provisioning can block user creation on readiness.
+  runtime login before provisioning can block user creation on readiness. On later upgrades,
+  keep the established Console-only credentials and provisioning; do not repeat the
+  separation or generate another password.
 - Keep admin and application Secrets separate: the ledger pod loads every key of its own.
 - In the ledger Secret, use `DB_PASSWORD_MIDAZ` for `DB_ONBOARDING_PASSWORD`,
   `DB_TRANSACTION_PASSWORD` and their `_REPLICA_` pairs only where they use that RDS role.
@@ -587,8 +613,8 @@ changes `RABBITMQ_HOST` and is therefore a Helm values change — regenerated by
 re-rendered.
 
 The ledger does not start until the [chart's Job](#users-created-by-the-chart) has created
-the users `transaction` and `consumer` and the queues. In its `connection`, also set
-`protocol: https`, `port: "443"` and `portAmqp: "5671"`.
+the users `transaction` and `consumer` and the queues; use the management and AMQPS
+connection settings above.
 
 ### Turning the subcharts off
 
