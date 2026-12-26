@@ -78,11 +78,11 @@ Remove only the overrides migrated to those settings: `STREAMING_ENABLED`,
 `STREAMING_SASL_USERNAME`, from both `ledger.configmap` and `ledger.extraEnvVars`.
 Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Copy the `password` of
 the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave standalone CRM
-streaming off by default; it does not inherit the global enable flag. Before changing globals,
-compare each component's rendered brokers, TLS, SASL mechanism and username, Secret references
-and overrides before and after; explicitly pin inherited differences in that component's
-configuration. Keep an already-enabled standalone CRM's independent transport, credentials,
-topics and consumers unchanged; do not enable it or weaken security for this handoff.
+streaming off by default; it does not inherit the global enable flag. Compare renders before
+and after: for already-enabled CRM, pin only unintended inherited changes to keep its prior
+brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
+Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
+brokers, TLS, SASL mechanism, username and password take effect together.
 The ledger emits its own holder events for writes it handles, not for writes still sent to
 standalone CRM. Enabled Tracer
 inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
