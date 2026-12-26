@@ -439,9 +439,10 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
   1. When rotating PostgreSQL's existing `midaz` role, connect to the RDS primary as the
      database administrator with `psql` and run `\password midaz`. The bootstrap Job skips
      an existing role; it does not rotate its password.
-  2. Update only the effective sources for that datastore/user: bootstrap and component
-     Secrets, or the retained operator Secret's `password`, `replication-password` or
-     `mongodb-root-password` keys as mapped above. Include enabled CRM and Tracer consumers;
+  2. For the chosen datastore/user, update both the applicable bootstrap Job's app Secret
+     and each consumer's effective source (component Secret or retained operator Secret).
+     For example, set the Job's `MONGO_APP_PASSWORD` and the retained operator Secret's
+     `mongodb-root-password` to the same new password. Include enabled CRM and Tracer consumers;
      Tracer's `DB_PASSWORD` must resolve to the new password before its `pre-upgrade`
      migration hook runs. Update managed external sources and wait for all Secrets to sync
      before upgrading.
@@ -465,10 +466,13 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
   TLS settings under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
   there to an admin Secret containing that cluster's working `MONGO_ROOT_USER` and
   `MONGO_ROOT_PASSWORD`. Set `consoleCredentials.useExistingSecret.name` to a separate app
-  Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`
-  (or set `consoleCredentials.username` and `consoleCredentials.password`) before enabling
-  the Job; do not overwrite another account. Declare `consoleCredentials.roles` for its
-  existing `configmap.MONGODB_DB_NAME`; keep that database. Run the Job with
+  Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`.
+  For inline credentials, first clear `consoleCredentials.useExistingSecret.name`, then set
+  `consoleCredentials.username` and `consoleCredentials.password`; while the Secret name is
+  set, the Job ignores those inline values. Do not overwrite another account. Declare
+  `consoleCredentials.roles` for its existing `configmap.MONGODB_DB_NAME`; keep that database.
+  Before enabling the Job, check that its rendered `MONGO_APP_USER` and `MONGO_APP_PASSWORD`
+  reference the new Console login or its Secret, not the ledger's. Run the Job with
   `global.externalMongoDefinitions.enabled: true` while the Console keeps its current login.
   After it succeeds, set `configmap.MONGODB_USER` to the new user and the Console Secret's
   `MONGODB_PASS` to the Job's `MONGO_APP_PASSWORD` (`consoleCredentials.password` without an
@@ -631,9 +635,7 @@ rabbitmq:
 ```
 
 Leaving a subchart enabled alongside its managed counterpart deploys an
-in-cluster database nobody talks to. For postgres and mongodb it also keeps password
-resolution pointed at the subchart's Secret instead of the chart's own, so the
-credentials Terraform wrote are silently ignored.
+in-cluster database nobody talks to.
 
 ---
 
