@@ -42,9 +42,10 @@ each, on by default. Turn off the three that the stacks here replace, and
 
 > `rabbitmq` has **no** `external` key in the chart's `values.yaml` — `enabled:
 > false` is the whole switch. `postgresql` and `mongodb` have both, and both matter:
-> `enabled` controls whether the subchart is deployed, `external` controls
-> whether passwords come from the subchart's Secret or the component's, unless
-> an operator's `auth.existingSecret` overrides that choice.
+> `enabled` controls whether the subchart is deployed. Passwords come from the
+> subchart's Secret only when `enabled: true` **and** `external: false`; otherwise
+> they come from the component's Secret. An operator's `auth.existingSecret`
+> overrides that choice.
 
 ### Streaming / MSK is deliberately absent
 
@@ -172,6 +173,9 @@ no hardcoded host for a CNAME to protect. Every root therefore exports
 ---
 
 ## Deploy order
+
+Before step 6, complete the [Helm handoff prerequisites](#helm-handoff), including
+any required Console/ledger login separation before the first Midaz install, upgrade or sync.
 
 ```
 1. examples/aws/bootstrap                (state bucket + lock table, per env)
@@ -418,6 +422,34 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
 | `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz` on a new installation), `MONGO_APP_PASSWORD` |
 | `externalRabbitmqDefinitions` | `rabbitmqAdminLogin`: `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS` | `appCredentials`: `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
 
+If neither Console collision below exists, take no Console action.
+
+- On the Midaz MongoDB Job's cluster, check two independent collisions: product-console's
+  runtime shares the ledger login (default `midaz`), even with the Console Job off; or an
+  enabled Console Job targets the ledger user, even with a distinct runtime login. Before
+  any upgrade or sync, prevent that Job from touching the ledger user. If the runtime
+  already has a distinct working login, disable the colliding Console Job and keep the
+  runtime user, password and existing provisioning unchanged.
+  Otherwise, in a separate Console upgrade or sync, target its current cluster, port and
+  TLS settings under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
+  there to an admin Secret containing that cluster's working `MONGO_ROOT_USER` and
+  `MONGO_ROOT_PASSWORD`. Set `consoleCredentials.useExistingSecret.name` to a separate app
+  Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`.
+  For inline credentials, first clear `consoleCredentials.useExistingSecret.name`, then set
+  `consoleCredentials.username` and `consoleCredentials.password`; while the Secret name is
+  set, the Job ignores those inline values. Do not overwrite another account. Declare
+  `consoleCredentials.roles` for its existing `configmap.MONGODB_DB_NAME`; keep that database.
+  Before enabling the Job, check that its rendered `MONGO_APP_USER` and `MONGO_APP_PASSWORD`
+  reference the new Console login or its Secret, not the ledger's. Run the Job with
+  `global.externalMongoDefinitions.enabled: true` while the Console keeps its current login.
+  After it succeeds, set `configmap.MONGODB_USER` to the new user and the Console Secret's
+  `MONGODB_PASS` to the Job's `MONGO_APP_PASSWORD` (`consoleCredentials.password` without an
+  existing Secret), then roll out and verify Console access. Finish before Midaz runs its
+  MongoDB Job (`post-install,pre-upgrade` / `Sync`), which replaces the old user's password
+  and roles. The Console Job runs `post-install,post-upgrade` / `PostSync`: switching the
+  runtime login before provisioning can block user creation on readiness. On later upgrades,
+  keep the established Console-only credentials and provisioning; do not repeat the
+  separation or generate another password.
 - Before rotating RDS or DocumentDB, render the ledger, migration Jobs and enabled CRM/Tracer
   to identify each effective Secret and key. `postgresql.auth.existingSecret` supplies
   `password` for the ledger primaries and Tracer's `DB_PASSWORD` (runtime and migration),
@@ -456,32 +488,6 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
      every consumer of the changed login, including enabled CRM and Tracer where applicable.
      Check `kubectl rollout status` for each and exercise affected reads and writes before
      resuming work.
-- On the Midaz MongoDB Job's cluster, check two independent collisions: product-console's
-  runtime shares the ledger login (default `midaz`), even with the Console Job off; or an
-  enabled Console Job targets the ledger user, even with a distinct runtime login. Before
-  any upgrade or sync, prevent that Job from touching the ledger user. If the runtime
-  already has a distinct working login, disable the colliding Console Job and keep the
-  runtime user, password and existing provisioning unchanged.
-  Otherwise, in a separate Console upgrade or sync, target its current cluster, port and
-  TLS settings under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
-  there to an admin Secret containing that cluster's working `MONGO_ROOT_USER` and
-  `MONGO_ROOT_PASSWORD`. Set `consoleCredentials.useExistingSecret.name` to a separate app
-  Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`.
-  For inline credentials, first clear `consoleCredentials.useExistingSecret.name`, then set
-  `consoleCredentials.username` and `consoleCredentials.password`; while the Secret name is
-  set, the Job ignores those inline values. Do not overwrite another account. Declare
-  `consoleCredentials.roles` for its existing `configmap.MONGODB_DB_NAME`; keep that database.
-  Before enabling the Job, check that its rendered `MONGO_APP_USER` and `MONGO_APP_PASSWORD`
-  reference the new Console login or its Secret, not the ledger's. Run the Job with
-  `global.externalMongoDefinitions.enabled: true` while the Console keeps its current login.
-  After it succeeds, set `configmap.MONGODB_USER` to the new user and the Console Secret's
-  `MONGODB_PASS` to the Job's `MONGO_APP_PASSWORD` (`consoleCredentials.password` without an
-  existing Secret), then roll out and verify Console access. Finish before Midaz runs its
-  MongoDB Job (`post-install,pre-upgrade` / `Sync`), which replaces the old user's password
-  and roles. The Console Job runs `post-install,post-upgrade` / `PostSync`: switching the
-  runtime login before provisioning can block user creation on readiness. On later upgrades,
-  keep the established Console-only credentials and provisioning; do not repeat the
-  separation or generate another password.
 - Keep admin and application Secrets separate: the ledger pod loads every key of its own.
 - In the ledger Secret, use `DB_PASSWORD_MIDAZ` for `DB_ONBOARDING_PASSWORD`,
   `DB_TRANSACTION_PASSWORD` and their `_REPLICA_` pairs only where they use that RDS role.
