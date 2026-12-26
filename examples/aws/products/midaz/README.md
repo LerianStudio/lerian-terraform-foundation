@@ -76,7 +76,10 @@ Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.strea
 Remove only the overrides migrated to those settings: `STREAMING_ENABLED`,
 `STREAMING_BROKERS`, `STREAMING_TLS_ENABLED`, `STREAMING_SASL_MECHANISM` and
 `STREAMING_SASL_USERNAME`, from both `ledger.configmap` and `ledger.extraEnvVars`.
-Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Copy the `password` of
+Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Before upgrading, remove
+pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`,
+`ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly
+`ledger`, not `crm`, even with streaming disabled. Copy the `password` of
 the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave standalone CRM
 streaming off by default; it does not inherit the global enable flag. Compare renders before
 and after: for already-enabled CRM, pin only unintended inherited changes to keep its prior
@@ -84,8 +87,11 @@ brokers, TLS, SASL mechanism, username, password source/overrides, topics and co
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
 The ledger emits its own holder events for writes it handles, not for writes still sent to
-standalone CRM. Enabled Tracer
-inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
+standalone CRM. In shared Kafka mode, before routing holder writes from standalone CRM 3.8
+to ledger 4.8, migrate subscriptions from topics `lerian.streaming.crm_holder.*` and
+`ce-type` `studio.lerian.holder.*` to topic `lerian.streaming.ledger` and
+`ce-type` `studio.lerian.ledger.holder.*`. Retain the old subscriptions while needed for
+CRM events. Enabled Tracer inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
 settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
 The ledger creates its own two topics. Every product on the shared cluster holds `lerian`
@@ -350,7 +356,7 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` and the ledger Secret | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, `MONGO_*_TLS_CA_CERT` takes base64-encoded PEM content, not a file path. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
+| `ledger.configmap` (passwords in the ledger Secret) | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, set `MONGO_*_TLS_CA_CERT` in `ledger.configmap` to base64-encoded PEM content, not a file path or a Secret value. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
 | the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD: approle` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR`, `KMS_VAULT_ADDR` and `KMS_VAULT_AUTH_METHOD: approle` in `crm.configmap`, and supply `KMS_VAULT_ROLE_ID` and `KMS_VAULT_SECRET_ID` through `crm.useExistingSecret: true` and `crm.existingSecretName` (copy its current keys to a differently named external Secret first) |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
@@ -359,13 +365,25 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 Before rollout, check the rendered CRM/fees connections and effective Secret references,
 including `global.cloud` presets, datastore masks and remaining overrides. The AWS preset
-adds `tls=true`, but these example DocumentDB clusters have TLS disabled: explicitly set
-each connection's `PARAMETERS` to match its cluster. Keep any existing nondefault database
+adds `tls=true` and `tlsInsecure=true`, disabling certificate verification. Set each
+connection's `PARAMETERS` explicitly: `retryWrites=false` for these TLS-disabled examples,
+or `tls=true&retryWrites=false` without `tlsInsecure` for TLS. Retain other required options.
+Parameters resolve from `ledger.configmap.MONGO_*_PARAMETERS`, then
+`ledger.datastores.mongo.params`, then `global.datastores.mongo.params`, then the preset.
+The masks live at `ledger.datastores.<type>` and `global.datastores.<type>`;
+explicit `ledger.configmap` values take precedence over those masks. Keep any existing nondefault database
 name, user, password and dedicated connection; a host alone is not a complete handoff.
 
 For Bank Transfer installations still using plugin-fees, including app 3.0.x, follow
 [UPGRADE-2.3.md](https://github.com/LerianStudio/helm/blob/main/charts/plugin-br-bank-transfer/docs/UPGRADE-2.3.md#before-you-upgrade).
 Leave already-native installations unchanged.
+
+Before either upgrade, check every tenant for a plugin-fees package matching a TED OUT
+with `isDeductibleFrom: true`. If found, stop for correction under the institution's pricing
+policy; do not blindly reprice a shared package. A TED OUT must credit the full amount.
+App 3.1.0 refuses deductions with HTTP 422 `BTF-3002` even in `legacy`, both at initiation
+and when processing a stored quote. Prevent new affected initiations and let already-priced
+ones complete under the old release or expire before changing versions.
 
 1. Before either upgrade, set `bankTransfer.configmap.MIDAZ_FEE_MODE: "legacy"` and check
    that the rendered configuration contains it. App 3.0.x ignores the setting: keep it in
@@ -380,9 +398,11 @@ Leave already-native installations unchanged.
 2. Follow the [fees migration guide](https://docs.lerian.studio/en/products/midaz/fees/fees-migration-guide)
    to recreate packages in Midaz with the correct route IDs. Confirm every Bank Transfer
    pod runs 3.1.0 or later, Midaz is 4.1+ and the native permissions listed in UPGRADE-2.3.md
-   are declared and reconciled. Verify the migrated packages and charges before switching
-   all Bank Transfer pods to `MIDAZ_FEE_MODE=native`, then verify native charges before
-   resuming transfers. Do not copy the plugin-fees database or point Midaz at it:
+   are declared and reconciled. Verify packages, route IDs, permissions and pricing for
+   every tenant sharing the pods. Pause live transfers across those tenants and drain
+   in-flight work before switching all Bank Transfer pods to `MIDAZ_FEE_MODE=native`.
+   Verify native charges with controlled checks before resuming transfers. Do not copy the
+   plugin-fees database or point Midaz at it:
    plugin-fees stores route names, Midaz matches route IDs, and unmatched packages charge zero fee.
 3. Keep plugin-fees running until every tenant has no open `legacy` TED IN and no other
    consumer calls it, including Pix Indirect BTG using `CASHIN_FEE_CALCULATION_TYPE=segment`.
@@ -580,10 +600,12 @@ default, so omitting it makes every write fail. `tls=true` is appended when
 **TLS caveat.** `MONGO_*_HOST` is always the raw `endpoint` — the
 `*.docdb.amazonaws.com` name the cluster certificate actually covers — so
 turning TLS on changes nothing about the host, only whether `tls=true` is
-appended to `MONGO_*_PARAMETERS`. The chart's Job then needs `tls.enabled: true` under
-`global.externalMongoDefinitions`. What still has to land first is the chart
-mounting the global RDS CA bundle into `MONGO_*_TLS_CA_CERT`, which Terraform
-cannot distribute. TLS is currently `"disabled"` in all three environments,
+appended to `MONGO_*_PARAMETERS`. For ledger 4.8 with lib-commons/v7 v7.54.0,
+URI-driven TLS already trusts the embedded AWS RDS CA bundle; no CA mount is required.
+A custom CA uses base64-encoded PEM in `ledger.configmap.MONGO_*_TLS_CA_CERT`, not a
+file path or Secret. This trust handling applies only to ledger 4.8, not standalone CRM
+or the chart's MongoDB Job. Configure those separately; the Job needs `tls.enabled: true`
+under `global.externalMongoDefinitions`. TLS is currently `"disabled"` in all three environments,
 matching `products/shared-resources/documentdb` — documented as a known gap in
 `documentdb/envs/prd.tfvars-example`, not an oversight. Without TLS, the Job also sends the
 `midaz` password across the VPC in clear.
