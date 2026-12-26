@@ -143,7 +143,8 @@ output "subnet_group_name" {
 #     product's logical database or schema is created outside Terraform, so this
 #     stack does not know the names and must not guess them.
 #   DB_*_PASSWORD: never an output. secret_name holds the master password, which in
-#     midaz is for the chart's bootstrap Job: see products/midaz/README.md.
+#     midaz is for the chart's bootstrap Job, and for the ledger of a release that
+#     keeps the administrator login: see products/midaz/README.md.
 #   DB_*_SSLMODE  — a client policy decision, not an infrastructure fact.
 ################################################################################
 

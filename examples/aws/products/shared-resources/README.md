@@ -33,7 +33,7 @@ examples/aws/products/shared-resources/
 | **Shared blast radius** | One failover, one storage-full, one bad parameter change, one accidental `terraform destroy` takes **all** consuming products down together. Deletion protection is on in stg and prd for exactly this reason. |
 | **One upgrade for everyone** | An engine version bump, a TLS enforcement switch, a topology change: every consumer is migrated on the same day or none is. Several settings in this tier are therefore all-or-nothing — see the table further down. |
 | **Coordination the tooling cannot enforce** | Who owns which PostgreSQL schema, which Valkey logical database, which Kafka topic, which RabbitMQ vhost. Terraform creates none of those; they are conventions between teams. |
-| **A shared credential** | Each datastore has ONE master user. Per-product users are created on the datastore itself, outside Terraform. |
+| **A shared credential** | Each datastore has ONE master user. Per-product users are created on the datastore itself, outside Terraform, except on MSK: there the module owns the list of users, and the next apply removes any other. |
 
 And what you get: **the second, third and fourth product not each paying for
 their own instance.** One product on a dedicated `db.t4g.micro` costs exactly

@@ -151,7 +151,8 @@ output "tls_enabled" {
 #     Terraform never creates them and must not claim to know them. On a shared
 #     cluster each product picks its own.
 #   MONGO_*_PASSWORD: secret_name holds the master password, which in midaz is for
-#     the chart's bootstrap Job: see products/midaz/README.md.
+#     the chart's bootstrap Job, and for the ledger of a release that keeps the
+#     administrator login: see products/midaz/README.md.
 #   MONGO_*_TLS_CA_CERT — the global RDS CA bundle, distributed with the chart.
 #
 # The unsuffixed MONGO_HOST / MONGO_PORT / MONGO_USER / MONGO_URI block is what

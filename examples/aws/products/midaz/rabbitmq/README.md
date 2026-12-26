@@ -116,8 +116,8 @@ full `amqps://host:5671` URI for clients that want a single connection string.
 
 ## The two port variables are named backwards
 
-Not a typo in `outputs.tf`. This is the chart's own convention, and the ledger's
-init container reads them this way:
+Not a typo in `outputs.tf`. This is the chart's own convention. Chart 11.11.1
+reads `RABBITMQ_PORT_AMQP` only for ledger images below 4.5.0-beta.94:
 
 | Chart variable | What it actually holds | Value here |
 |---|---|---|

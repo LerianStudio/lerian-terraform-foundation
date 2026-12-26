@@ -68,12 +68,14 @@ If streaming is turned on:
    following exactly the shape of the four below, with
    `mode = "dedicated"`.
 
-Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.streaming`:
+Either way, these clusters accept only TLS with SASL/SCRAM. Remove `STREAMING_ENABLED` from
+`ledger.configmap`, where it wins over the global value, and set in `global.streaming`:
 `enabled: true`, `brokers` (the `endpoint` output), `tlsEnabled: "true"`,
 `saslMechanism: SCRAM-SHA-512` and `saslUsername` (the stack's `scram_username`, `lerian`).
 Copy the `password` of the stack's secret to the ledger Secret as
-`STREAMING_SASL_PASSWORD`. The ledger creates its own two topics. On a shared cluster, use
-a Midaz user with its own ACLs instead: others who hold `lerian` can read and write them.
+`STREAMING_SASL_PASSWORD`. The ledger creates its own two topics. Every product on the
+shared cluster holds `lerian` and can read and write them: if that is not acceptable, use
+option 2.
 
 ---
 
@@ -319,8 +321,8 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` | `HOST` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*` |
-| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR` and `KMS_VAULT_ADDR` in `crm.configmap`: the default is now `none` |
+| `ledger.configmap` | `HOST` and `PARAMETERS` of `MONGO_CRM_*` and `MONGO_FEES_*` | the same as `MONGO_ONBOARDING_*`. If your databases are not `crm` and `fees`, also set `NAME` and add them to `midazCredentials.roles` of `externalMongoDefinitions` |
+| the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here (`approle`; with `token`, any role id satisfies the chart and the secret id is not used); while `crm.enabled` is true, also set `KMS_VENDOR` and `KMS_VAULT_ADDR` in `crm.configmap`: the default is now `none` |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
 | `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
@@ -340,27 +342,33 @@ log in as them and create the databases `onboarding` and `transaction`, the user
 PostgreSQL and DocumentDB, and the users and queues of RabbitMQ. For each key, set
 `enabled: true`, `connection.host` to the stack's `endpoint` and both `useExistingSecret.name`:
 
-| Under `global` | Admin Secret, from `secret_name` | Ledger Secret, passwords you choose |
+| Under `global` | Admin Secret, from `secret_name` | Ledger Secret: new passwords on a new installation, the ones in use on an upgrade |
 |---|---|---|
 | `externalPostgresDefinitions` | `postgresAdminLogin`: `DB_USER_ADMIN`, `DB_ADMIN_PASSWORD` | `midazCredentials`: `DB_PASSWORD_MIDAZ` |
 | `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz`), `MONGO_APP_PASSWORD` |
 | `externalRabbitmqDefinitions` | `rabbitmqAdminLogin`: `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS` | `appCredentials`: `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
 
+- The Jobs run at every upgrade. A changed password replaces the one in DocumentDB and
+  RabbitMQ under the running pods, and never the one in PostgreSQL. While `crm.enabled` is
+  true, `MONGO_PASSWORD` of the CRM Secret is the same `midaz` password.
+- On a cluster shared with product-console, give its Job another user: both charts default to
+  `midaz`, and each replaces the password and the roles of the other.
 - Keep two Secrets: the ledger pod loads every key of its own.
 - In the ledger Secret, repeat the first password in `DB_ONBOARDING_PASSWORD`,
   `DB_TRANSACTION_PASSWORD` and their `_REPLICA_` pairs, and the second in the
   `MONGO_*_PASSWORD` of `ONBOARDING`, `TRANSACTION`, `CRM` and `FEES`. Set no user in
   `ledger.configmap`: the chart defaults are these users.
-- Run the first install without `--wait`: Helm would wait for a ledger that needs the Jobs.
+- Run the first install without `--wait` or `--atomic`: Helm would wait for a ledger that
+  needs the Jobs.
 - A release that logs in to PostgreSQL and DocumentDB as the administrator keeps that login,
   without their two Jobs: `midaz` has no rights on tables that another user created. Set the
   administrator in every `DB_*_USER` and `MONGO_*_USER` of `ledger.configmap`, `_REPLICA_`,
   `CRM` and `FEES` included, and in `MONGO_USER` of `crm.configmap` while `crm.enabled` is true;
-  its password goes in each matching `*_PASSWORD`. A user left unset is `midaz`; for `CRM` or
-  `FEES` the pod still turns Ready, then requests fail. Remove `RABBITMQ_DEFAULT_USER` and
-  `RABBITMQ_CONSUMER_USER` from `ledger.configmap`: the RabbitMQ Job still runs and creates
-  their defaults, `transaction` and `consumer`. Choose new passwords for them in
-  `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS`.
+  its password goes in each matching `*_PASSWORD`. A user left unset is `midaz`. A Ready pod
+  does not prove a `MONGO_*_USER`: with a wrong one, the requests fail. Remove
+  `RABBITMQ_DEFAULT_USER` and `RABBITMQ_CONSUMER_USER` from `ledger.configmap`: the RabbitMQ
+  Job still runs and creates their defaults, `transaction` and `consumer`. Choose new
+  passwords for them in `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS`.
 
 ### postgres → `ledger.configmap`
 

@@ -205,7 +205,7 @@ variable "enable_sasl_scram" {
 }
 
 variable "scram_username" {
-  description = "SASL/SCRAM username stored in Secrets Manager for the shared cluster. Not a resource name, which is why it stays \"lerian\" rather than \"shared\". The module creates ONE user; per-product users and ACLs are created against the cluster itself, outside Terraform."
+  description = "SASL/SCRAM username stored in Secrets Manager for the shared cluster. Not a resource name, which is why it stays \"lerian\" rather than \"shared\". The module creates ONE user and owns the cluster's list of user secrets, so an apply removes a secret associated by hand."
   type        = string
   default     = "lerian"
 }

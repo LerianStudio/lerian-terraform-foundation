@@ -145,11 +145,12 @@ output "admin_username" {
 # The FACTS — host, AMQPS port, console port, admin user — are tier-level and
 # identical for every consumer.
 #
-# THE TWO PORT VARIABLES ARE NAMED BACKWARDS IN THE CHART. Not a typo below —
-# the ledger init container reads them that way:
+# THE TWO PORT VARIABLES ARE NAMED BACKWARDS IN THE CHART. Not a typo below:
 #
 #   RABBITMQ_PORT_HOST  ->  the AMQP(S) port      (5672 upstream, 5671 here)
 #   RABBITMQ_PORT_AMQP  ->  the management HTTP port (15672 upstream, 443 here)
+#
+# Chart 11.11.1 reads RABBITMQ_PORT_AMQP only for ledger images below 4.5.0-beta.94.
 #
 # RABBITMQ_URI and RABBITMQ_PROTOCOL are SCHEMES, not URIs:
 #   RABBITMQ_URI      "amqps" — AmazonMQ publishes no plaintext AMQP listener, so

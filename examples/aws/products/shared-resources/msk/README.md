@@ -79,8 +79,10 @@ A shared Kafka cluster is **one topic namespace**, one set of ACLs and one
 retention budget. `auto_create_topics_enable` stays `false` so a collision is
 impossible to create by accident: the Lerian charts create their topics
 explicitly from an ArgoCD PreSync `rpk` job, versioned with the service that
-owns them. Midaz creates its own two at boot. Per-product SCRAM users and ACLs are created against the cluster
-itself, outside Terraform — the module creates one user.
+owns them. Midaz creates its own two at boot. Every product connects as the one SCRAM
+user the module creates. The module also owns the cluster's list of user secrets, so the
+next apply removes one associated by hand: a product that needs its own user takes a
+dedicated cluster.
 
 ---
 
