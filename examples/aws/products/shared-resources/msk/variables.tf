@@ -205,7 +205,7 @@ variable "enable_sasl_scram" {
 }
 
 variable "scram_username" {
-  description = "SASL/SCRAM username stored in Secrets Manager for the shared cluster. Not a resource name, which is why it stays \"lerian\" rather than \"shared\". The module creates ONE user and owns the cluster's list of user secrets, so an apply removes a secret associated by hand."
+  description = "SASL/SCRAM username stored in Secrets Manager for the shared cluster. Defaults to lerian. When SCRAM is enabled this stack creates one user and owns the complete SCRAM secret association: an apply disassociates every other user secret, including those managed by Tenant Manager."
   type        = string
   default     = "lerian"
 }

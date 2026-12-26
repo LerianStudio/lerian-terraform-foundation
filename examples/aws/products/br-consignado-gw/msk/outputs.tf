@@ -104,7 +104,7 @@ output "scram_kms_key_arn" {
 }
 
 output "scram_username" {
-  description = "SASL/SCRAM username configured on the cluster. Note that the module creates ONE cluster-wide user; per-service principals and ACLs are created against the cluster by tenant-manager over the Kafka wire protocol, outside Terraform."
+  description = "SASL/SCRAM username. In shared mode use the shared tier's user and secret; this root creates neither. In dedicated mode with SCRAM enabled this root owns the complete SCRAM secret association. Tenant Manager provisions MSK principals through Secrets Manager and the MSK control API, not the Kafka protocol; the cluster's Terraform association owner disassociates those user secrets on apply. Kafka ACLs are separate."
   value       = var.scram_username
 }
 

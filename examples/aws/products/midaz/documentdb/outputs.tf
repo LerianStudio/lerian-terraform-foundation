@@ -96,7 +96,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the master password. An External Secrets Operator ExternalSecret references it to populate MONGO_ROOT_PASSWORD, the login of the chart's bootstrap Job. It is not the ledger's password: the MONGO_*_PASSWORD keys belong to the user that Job creates."
+  description = "Name of the Secrets Manager secret holding the master password. External Secrets uses it for MONGO_ROOT_PASSWORD of the bootstrap Job. The ledger's MONGO_*_PASSWORD keys use the Job-created user's password on a new installation; a release retaining the administrator login instead uses this master password for the ledger too, without the Job."
   value       = module.documentdb.secret_name
 }
 

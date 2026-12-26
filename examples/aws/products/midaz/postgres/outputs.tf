@@ -86,7 +86,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the master credentials, as JSON. An External Secrets Operator ExternalSecret references it to populate DB_USER_ADMIN and DB_ADMIN_PASSWORD, the login of the chart's bootstrap Job. It is not the ledger's password: DB_ONBOARDING_PASSWORD and DB_TRANSACTION_PASSWORD belong to the user that Job creates."
+  description = "Name of the Secrets Manager secret holding the master credentials, as JSON. External Secrets uses it for DB_USER_ADMIN and DB_ADMIN_PASSWORD of the bootstrap Job. DB_ONBOARDING_PASSWORD and DB_TRANSACTION_PASSWORD use the Job-created user's password on a new installation; a release retaining the administrator login instead uses this master password for the ledger too, without the Job."
   value       = module.postgres.secret_name
 }
 

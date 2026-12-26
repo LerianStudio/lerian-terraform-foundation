@@ -80,9 +80,17 @@ retention budget. `auto_create_topics_enable` stays `false` so a collision is
 impossible to create by accident: the Lerian charts create their topics
 explicitly from an ArgoCD PreSync `rpk` job, versioned with the service that
 owns them. Midaz creates its own two at boot. Every product connects as the one SCRAM
-user the module creates. The module also owns the cluster's list of user secrets, so the
-next apply removes one associated by hand: a product that needs its own user takes a
-dedicated cluster.
+user the module creates. This stack owns the cluster's complete SCRAM secret association:
+the next apply disassociates every other user secret, including ones associated by Tenant
+Manager. On MSK, Tenant Manager creates users through Secrets Manager and the MSK control
+API, not the Kafka protocol; the role in `products/tenant-manager/secrets` does not grant
+MSK control-plane actions. Do not use this association-owning stack for a
+cluster whose user secrets Tenant Manager manages. A shared consumer creates no user or
+association; this shared-tier stack remains their owner.
+
+A dedicated cluster separates a product's users and topics, but Streaming Hub can deliver
+only events on its own cluster. A product whose events the hub delivers must use that
+same cluster; moving only the product leaves its events outside the shared hub's reach.
 
 ---
 

@@ -220,7 +220,7 @@ variable "enable_sasl_scram" {
 }
 
 variable "scram_username" {
-  description = "SASL/SCRAM username stored in Secrets Manager. Not a resource name, which is why it stays \"lerian\" rather than carrying the product label. The module creates ONE user and owns the list of users of the cluster: the next apply removes any other. ACLs are created against the cluster itself, outside Terraform."
+  description = "SASL/SCRAM username stored in Secrets Manager, default lerian. In dedicated mode with SCRAM enabled this root creates one user and owns the complete SCRAM secret association; an apply disassociates every other user secret, including Tenant Manager's. In shared mode it creates no user or association: products/shared-resources/msk owns them when SCRAM is enabled. Kafka ACLs are managed outside Terraform."
   type        = string
   default     = "lerian"
 }
