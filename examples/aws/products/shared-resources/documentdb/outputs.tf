@@ -152,7 +152,7 @@ output "tls_enabled" {
 #     cluster each product picks its own.
 #   MONGO_*_PASSWORD: secret_name holds the provisioning administrator's password;
 #     existing administrator-backed ledger connections keep it under the upgrade
-#     cautions in ../../midaz/README.md#documentdb-tls, with the stock Job off for TLS.
+#     cautions in ../../midaz/README.md#users-created-by-the-chart, with the stock Job off for TLS.
 #   MONGO_*_TLS_CA_CERT: client-specific trust; see ../../midaz/README.md#documentdb-tls.
 #
 # The unsuffixed MONGO_HOST / MONGO_PORT / MONGO_USER / MONGO_URI block is what
@@ -179,7 +179,7 @@ output "helm_values" {
     MONGO_PARAMETERS = local.mongo_parameters
 
     # No *_USER key: the master is for provisioning, not a runtime default.
-    # Shared Midaz logins and TLS provisioning follow ../../midaz/README.md#documentdb-tls;
-    # the stock MongoDB Job must stay off on TLS-enabled clusters.
+    # Shared Midaz logins follow ../../midaz/README.md#users-created-by-the-chart;
+    # TLS provisioning follows ../../midaz/README.md#documentdb-tls, with the stock MongoDB Job off.
   }
 }

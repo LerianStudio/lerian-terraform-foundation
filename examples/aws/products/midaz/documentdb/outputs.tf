@@ -161,8 +161,8 @@ output "tls_enabled" {
 #     creates them and must not claim to know them.
 #
 # No *_USER key is emitted: the master is for declared provisioning. Keep each
-# effective runtime login and matching password under ../README.md's upgrade cautions;
-# ../README.md#documentdb-tls requires independent provisioning with the stock Job off.
+# effective runtime login and matching password under ../README.md#users-created-by-the-chart;
+# on TLS-enabled clusters, ../README.md#documentdb-tls requires independent provisioning with the stock Job off.
 #
 # NOT emitted here either, on purpose:
 #   MONGO_*_PASSWORD: each application's effective password is maintained through
