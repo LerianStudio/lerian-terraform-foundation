@@ -517,7 +517,7 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
   credentials and verify current access first. A new value in `tracer.secrets.DB_PASSWORD`
   cannot reach a plain Helm `pre-upgrade` hook: Helm updates the normal Secret afterward.
   Argo CD uses a `Sync` migration hook instead; it does not have that pre-upgrade ordering.
-- Generate distinct random passwords. Keep only private, non-default passwords on upgrade.
+- Generate distinct random passwords. Keep only private, non-default passwords on upgrade, never an administrator's password for an application user.
   Enabled Jobs update changed passwords on upgrade in DocumentDB and RabbitMQ (since chart 9.2.8), not PostgreSQL.
   Pause callers and workers before rotation.
   1. For PostgreSQL, connect to the RDS primary as administrator with
@@ -567,7 +567,7 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
 | `replica_endpoint` (or the primary when there is no replica) | `DB_ONBOARDING_REPLICA_HOST`, `DB_TRANSACTION_REPLICA_HOST` |
 
 The ledger ignores `DB_HOST` and `DB_PORT`.
-Enabled Tracer needs both: check `tracer.configmap` and datastore overrides.
+Enabled Tracer needs both in `tracer.configmap`, with `DB_SSL_MODE: "require"`: the chart defaults to `disable` and RDS refuses plaintext. Check datastore overrides.
 
 Terraform omits `DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME`. Match chart 11.11.1's `templates/bootstrap-postgres.yaml`:
 provision the `midaz` role and databases `onboarding`, `transaction` and, if enabled, `tracer`. Include database privileges and schema grants, including `CREATE` on `public` for each migration user.

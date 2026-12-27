@@ -103,7 +103,7 @@ is no perpetual diff.
 
 RDS creates only `database_name` (default `midaz`). For the ledger, optional Tracer,
 role and schema grants, follow the provisioning steps in
-[`../README.md`](../README.md#users-created-by-the-chart).
+[`../README.md`](../README.md#postgres--ledgerconfigmap).
 
 That is why `helm_values` does **not** emit `DB_ONBOARDING_NAME` or
 `DB_TRANSACTION_NAME` — Terraform does not know them and must not guess. The
