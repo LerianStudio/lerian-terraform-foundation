@@ -82,11 +82,12 @@ brokers, TLS, SASL mechanism, username, password source/overrides, topics and co
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
 Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, inventory every
-old publisher and consumer on either shared or dedicated MSK. Complete the target Hub catalog
-and subscription-API checks below before pausing writes; stop if unsupported. Then pause writes.
-Move topics `lerian.streaming.ledger_<resource>.<event>` to `lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to
-`studio.lerian.ledger.<resource>.<event>`, normalizing hyphens to underscores; old topic names already use underscores.
-CRM events move to the same topic only for writes ledger handles. Here `<event>` means `created`, `updated` or `deleted` in the first two rows:
+publisher and consumer on shared or dedicated MSK. Only Hub users must check the target Hub's contract
+and expanded subscription PATCH support before pausing; stop if unsupported. Raw Kafka-only migrations
+require no Hub. Pause all affected writes. Move topics `lerian.streaming.ledger_<resource>.<event>` to
+`lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to `studio.lerian.ledger.<resource>.<event>`,
+normalizing hyphens to underscores; old topics already use underscores. CRM events move to the same topic
+only for writes ledger handles. Here `<event>` means `created`, `updated` or `deleted` in the first two rows:
 
 | CRM 3.8.4 topic | CRM 3.8.4 `ce-type` | Ledger 4.8 `ce-type` |
 |---|---|---|
@@ -94,33 +95,32 @@ CRM events move to the same topic only for writes ledger handles. Here `<event>`
 | `lerian.streaming.crm_alias.<event>` | `studio.lerian.alias.<event>` | `studio.lerian.ledger.instrument.<event>` |
 | `lerian.streaming.crm_alias.related_party_deleted` | `studio.lerian.alias.related-party-deleted` | `studio.lerian.ledger.instrument.related_party_deleted` |
 
-Raw Kafka consumers retain old subscriptions while old publishers or backlog remain; routing
-mappings do not imply payload compatibility. Hub 1.3.0 consumes the old topic/header contract
-and rejects hyphenated event types, including the old related-party event. Hub 1.4.0 consumes
-application topics, but both 1.4.0 and 1.7.0 PATCH only `schema_major`, not event selectors.
-Before the pause, confirm `GET /v1/catalog` lists every required exact `eventKey` at each
-subscription's effective schema major, and that the target Hub supports the expanded subscription PATCH.
-Stop every old publisher and drain the old backlog through the old consumer before retiring it.
-Do not assume dual read; coordinate the compatible Hub migration during the pause without a consumer gap.
-Before switching producers or routing writes to ledger 4.8, `GET /v1/subscriptions/:id` and
-`PATCH /v1/subscriptions/:id` with its `ETag` as `If-Match` and an `X-Idempotency` key.
-Carry the current `schema_major`, including `null`. Rename `alias.created`/`alias.updated`/`alias.deleted`
-to `instrument.created`/`instrument.updated`/`instrument.deleted` in `event_types`; check
-`instrument.related_party_deleted` and every other normalized key against the catalog.
-Move `event_majors` pins to the renamed keys, preserving unrelated entries: PATCH replaces
-both list and map when supplied. Preserve origin restrictions; never expand to a wildcard.
-A wrong immutable `origin` needs a coordinated, verified replacement subscription, not a broader
-feed. Keep unrelated deliveries and avoid a delivery gap. Stop if any key, major or operation
-is unsupported; confirm delivery before resuming production writes.
-With multi-tenant mode and `STREAMING_TENANT_KAFKA=true`, use `lerian.streaming.<tenant-key>.ledger`
-through Tenant Manager brokers; `<tenant-key>` is the lowercase, dashless tenant UUID. Verify the
-target Hub's per-tenant consumer matches those brokers and topics before switching.
+In both paths, stop old publishers and drain old contracts through old consumers before retiring them.
+Raw Kafka consumers retain old subscriptions while publishers or backlog remain; mappings do not imply
+payload compatibility. Verify new-contract delivery before resuming writes; do not assume dual read.
+Hub 1.3.0 consumes the old topic/header contract and rejects hyphenated event types, including the old
+related-party event. Hub 1.4.0 consumes application topics; both 1.4.0 and 1.7.0 PATCH only `schema_major`,
+not event selectors. Coordinate a compatible Hub migration during the pause without a consumer gap.
+Once the target catalog is ready, before switching producers or routing writes, confirm `GET /v1/catalog`
+lists every required exact `eventKey` and effective schema major; do not expect new keys in the old Hub.
+`GET /v1/subscriptions/:id`; PATCH that endpoint only for subscriptions whose explicit `event_types` filters
+or `event_majors` pins change, with their `ETag` as `If-Match` and an `X-Idempotency` key.
+Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`.
+Rename `alias.created`/`alias.updated`/`alias.deleted` to `instrument.created`/`instrument.updated`/
+`instrument.deleted` in `event_types`; include `instrument.related_party_deleted` in the catalog check.
+Move `event_majors` pins to renamed keys without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
+Preserve unrelated deliveries and origin restrictions; never expand to a wildcard. A wrong immutable
+`origin` requires a coordinated, verified replacement subscription. Stop if any key, major or operation is unsupported.
+With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
+`ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
+require proven per-tenant publishing with `STREAMING_TENANT_KAFKA=true` and a consumer on the same
+Tenant Manager brokers and `lerian.streaming.<tenant-key>.ledger` topics (`<tenant-key>` is the lowercase,
+dashless tenant UUID). A tenant consumer cannot make the global consumer read another shared cluster.
 Enabled Tracer inherits `global.streaming.enabled` unless overridden. Keep its deliberate
 streaming settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
 The ledger creates its own two topics. Every product on the shared cluster holds `lerian`
-and can read and write them; option 2 separates them. The Hub's global consumer reads only its
-configured Kafka cluster. Other clusters need verified matching per-tenant consumption.
+and can read and write them; option 2 separates them.
 
 ---
 
@@ -479,7 +479,7 @@ MongoDB Jobs stay off regardless of collisions; every client must meet [Document
   `configmap.MONGODB_DB_NAME`, keeping the cluster, port, database and required connection parameters.
   For TLS, use independent declared provisioning and configure Console runtime trust separately.
   Without TLS, the stock-Job path uses `global.externalMongoDefinitions.connection.host` and `.port`
-  for that cluster, with `.tls: false`. Under `global.externalMongoDefinitions`, set
+  for that cluster, with `global.externalMongoDefinitions.tls: false`. Under that same key, set
   `mongoAdminLogin.useExistingSecret.name` to its admin Secret (`MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`),
   `consoleCredentials.useExistingSecret.name` to a separate app Secret (`MONGO_APP_USER`, `MONGO_APP_PASSWORD`)
   and `consoleCredentials.roles` to the full role list for that database. An existing app Secret
@@ -589,10 +589,10 @@ alone and the application assembles the URI from the surrounding variables.
 `mongodb` is the only correct value for DocumentDB: it publishes no SRV records,
 so `mongodb+srv` cannot resolve.
 
-`MONGO_*_PARAMETERS` carries `retryWrites=false`, which is mandatory —
-DocumentDB does not implement retryable writes and every driver enables them by
-default, so omitting it makes every write fail. `tls=true` is appended when
-`documentdb_tls = "enabled"`.
+`MONGO_*_PARAMETERS` always carries `retryWrites=false`; DocumentDB does not support retryable writes.
+The `tls_enabled` output is true and `tls=true` is appended when local `var.documentdb_tls = "enabled"`.
+Neither discovers shared-cluster TLS. In shared mode, verify the actual cluster setting and match the local
+input and each client's [TLS prerequisites](#documentdb-tls) before connecting; never disable cluster TLS.
 
 #### DocumentDB TLS
 

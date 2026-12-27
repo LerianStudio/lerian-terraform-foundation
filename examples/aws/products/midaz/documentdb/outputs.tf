@@ -22,7 +22,7 @@ locals {
   #
   #   retryWrites=false  DocumentDB does not implement retryable writes. Drivers
   #                      default them ON, so omitting this makes every write fail.
-  #   tls=true           mirrors the cluster `tls` parameter, not client trust.
+  #   tls=true           reflects local var.documentdb_tls, not cluster discovery or client trust.
   #                      See ../README.md#documentdb-tls before enabling TLS or
   #                      installing/upgrading against a TLS-enabled cluster:
   #                      independent declared provisioning, stock MongoDB Jobs
@@ -130,7 +130,7 @@ output "master_username" {
 }
 
 output "tls_enabled" {
-  description = "Whether the cluster `tls` parameter is enabled. It no longer changes which host helm_values emits — that is always the raw endpoint — only whether MONGO_*_PARAMETERS carries tls=true."
+  description = "Whether local var.documentdb_tls is enabled; not shared-cluster TLS discovery. Only controls tls=true in MONGO_*_PARAMETERS; helm_values always uses the raw endpoint. In shared mode, verify actual cluster TLS and match this input and every client's CA/hostname prerequisites before connecting."
   value       = var.documentdb_tls == "enabled"
 }
 
