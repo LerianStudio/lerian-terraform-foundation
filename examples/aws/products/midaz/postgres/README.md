@@ -101,8 +101,8 @@ is no perpetual diff.
 
 ## Two logical databases, one instance
 
-midaz runs `onboarding` and `transaction` on the same instance. RDS creates
-only `database_name` (default `midaz`). A chart Job creates these two: see
+RDS creates only `database_name` (default `midaz`). For the ledger, optional Tracer,
+role and schema grants, follow the provisioning steps in
 [`../README.md`](../README.md#users-created-by-the-chart).
 
 That is why `helm_values` does **not** emit `DB_ONBOARDING_NAME` or

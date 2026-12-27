@@ -462,7 +462,7 @@ likely to be changed without realising who else is affected:
 
 | Setting | Root | Ships as | Flipping it |
 | --- | --- | --- | --- |
-| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | Before enabling TLS, verify every consumer's provisioning and CA/hostname checks against the raw writer endpoint. For Midaz use [DocumentDB TLS](../midaz/README.md#documentdb-tls) instead of the global bundle instructions in `documentdb/`: keep both stock MongoDB Jobs off and never put that bundle in an environment variable. Check other clients separately. |
+| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | Rehearse provisioning and all clients on a separate TLS-enabled cluster. Verify the CA and hostname against its raw writer endpoint. For Midaz follow [DocumentDB TLS](../midaz/README.md#documentdb-tls) instead of the global bundle instructions in `documentdb/`. Pause all consumers. Apply the setting, then reboot every instance to activate it. Switch all clients together. Verify every connection before resuming. |
 | `auth_token_enabled` | `valkey/` | `false` everywhere | locks out every consumer that has no Valkey AUTH client configuration, at the same instant. The token exists in Secrets Manager regardless. |
 | `transit_encryption_mode` | `valkey/` | `"preferred"` everywhere | `"required"` rejects every plaintext consumer at once. |
 | `broker_deployment_mode` | `rabbitmq/` | `SINGLE_INSTANCE` in dev, `CLUSTER_MULTI_AZ` in stg/prd | renames the broker, so every shared consumer's plan fails until it updates `shared_broker_name`. Loud, not silent — and the suffix is what makes a side-by-side migration possible. |

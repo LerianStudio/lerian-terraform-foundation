@@ -92,9 +92,9 @@ module already carries `check "ingress_is_reachable"` for it.
 
 Ingress is scoped to two ports: AMQPS (5671) and, while
 `enable_console_ingress` is true, the management console (443). Turning the
-console off also blocks the chart Job that creates the ledger's users and queues,
-which calls the management API on that port. The exposure is bounded by the ingress
-allow list, not by the port list; leave it on.
+console off also blocks the management API used to provision users and queues,
+whether independently or through the chart Job. Keep the port open only to the
+approved ingress sources.
 
 ## `RABBITMQ_HOST` is the raw broker host
 
@@ -214,9 +214,9 @@ apply attaches the module configuration and reboots the broker when
 
 ## Users and passwords
 
-The module creates **one** broker user (`mq_admin_user`), the administrator. The
-ledger logs in as two other users, which a chart Job creates: see
-[`../README.md`](../README.md#rabbitmq--ledgerconfigmap).
+The module creates one administrator (`mq_admin_user`). Provision the two ledger
+users and queues independently over verified TLS or through the permitted chart Job.
+Replace legacy defaults before use. See [`../README.md`](../README.md#rabbitmq--ledgerconfigmap).
 
 `RABBITMQ_VHOST` is not emitted. AmazonMQ creates the default `/` vhost, but
 which vhost the ledger should use is a chart decision, and the chart default is

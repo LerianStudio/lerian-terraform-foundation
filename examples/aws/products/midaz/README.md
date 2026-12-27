@@ -99,7 +99,7 @@ Switch ledger brokers, TLS, SASL mechanism and credentials together. Never weake
 
 7. Never test with a real financial transaction, legal registration, notice or disbursement. Test organizations do not isolate deliveries (some events lack a top-level `organizationId`): each receiver must confirm it can identify probes and prevent payments, postings and notices.
 8. Plan a safe production probe for each required key, schema and operation at every destination, including direct commands and non-ledger producers. For ledger keys, use an isolated test organization, ledger and accounts for all required writes, including reversals, overdrafts and deletions. Only for inherently external or periodic non-ledger facts, substitute a safe equivalent probe per production path and verify routing, subscriptions and permissions.
-9. Rehearse the upgrade and migrations with isolated test data, credentials, brokers and destinations. Block production access before startup, including for queued deliveries. Measure pause and recovery with duplicates. Verify each original event and command at every test receiver, including external and periodic facts. Hub: test subscription edits and manifest refresh with idle producers.
+9. Rehearse migrations and upgrade from the installed version on representative data and volumes. Isolate test data, credentials, brokers and destinations. Block production access before startup, including queued deliveries. Measure pause and recovery with duplicates. Verify every original event and command at each test receiver, including external and periodic facts. Hub: test subscription edits and manifest refresh with idle producers.
 10. Prepare [Helm prerequisites](#helm-handoff) without live changes. Obtain credentials, receiver approvals and probe authorization. Prove durable buffering and input validity through pause and recovery. Hub: audit every match, including catch-alls with `ledger` or no `origin`. Inventory owners, scopes and sinks. Prove the target supports each combination. Plan immutable origin replacements and edits from actual keys. Keep authorized catch-alls; narrow overbroad ones to all authorized keys (`[]` or `["*"]` means all events). Never broaden access or drop unrelated deliveries.
 11. Reconcile each producer and destination from the last proved checkpoint (else the start), skipped, unconsumed, failed-publish, quarantined, failed and pending work included. Require processing records or receiver-confirmed repairs; never waive missing evidence, accept loss or replay blindly. Lag, current state, HTTP 2xx, fresh probes and quarantine (rate-limited, incomplete, never auto-replayed) prove no past delivery. Record gaps and resolutions with receivers.
 
@@ -114,9 +114,9 @@ Switch ledger brokers, TLS, SASL mechanism and credentials together. Never weake
 
 1. Hub: require a successful manifest refresh; elapsed time (default refresh: 300 seconds) is not proof, and a failed source keeps its old catalog.
 2. Hub: confirm `GET /v1/catalog` lists each required `eventKey` and effective schema major. Use exact underscore keys in `event_types`, `event_majors` and `ce-type`: `operation_route.created`, `operation_route.updated`, `operation_route.deleted`, `transaction_route.created`, `transaction_route.updated`, `transaction_route.deleted`; rename `alias.created`, `alias.updated`, `alias.deleted` to `instrument.created`, `instrument.updated`, `instrument.deleted`, `alias.related-party-deleted` → `instrument.related_party_deleted`, `balance.config-changed` → `balance.config_changed`, `balance.overdraft-drawn` → `balance.overdraft_drawn`, `balance.overdraft-repaid` → `balance.overdraft_repaid`, `balance.overdraft-cleared` → `balance.overdraft_cleared`.
-3. Hub: replace incorrect `origin` pins with the intended catalog source. Use the owner's credential: it sets `delegated_scope`, not the body. The owner must GET both IDs and confirm identical scope (absent means tenant-wide). Verify target origin and filters. Otherwise apply each step 10 edit once. `GET /v1/subscriptions/:id`; PATCH only changed explicit filters/pins, using its `ETag` as `If-Match` and a new caller-chosen `X-Idempotency` key for each distinct request. An unloaded catalog accepts typos: do not rely on rejection. Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
+3. Hub: for an incorrect `origin`, create a replacement subscription under an unused name with the owner's credential. Have the owner GET both subscriptions. Verify identical `delegated_scope` (absent means tenant-wide). Check the new catalog source and filters. Retire the original only after drain and replacement readiness. For correct origins, apply step 10 edits once. `GET /v1/subscriptions/:id`; PATCH only changed explicit filters/pins, using its `ETag` as `If-Match` and a new caller-chosen `X-Idempotency` key for each distinct request. An unloaded catalog accepts typos: do not rely on rejection. Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
 4. Before publication verify assignments, active consumers (including direct commands) and destination authorization for new CRM keys. Hub: recheck all matches. Coordinate sink credentials separately. Require each replacement active, enabled and unpaused; pending subscriptions discard events. Prove exclusive routing without losing old deliveries. If uncertain, stay frozen.
-5. With step 10's authorization and step 7's confirmations, run step 8's probes. Match each event ID to processing at every destination. Check quarantine and failures separately. Stay frozen until all pass: repair forward, reconcile and retest without assuming retries. Then release buffered input and resume jobs and writes. Immediately reconcile external and periodic facts between producers and receivers. Stop and repair on missing or mismatched deliveries.
+5. With step 10's authorization and step 7's confirmations, run step 8's probes. Match each event ID to processing at every destination. Check quarantine and failures. Stay frozen until all pass: repair forward, reconcile and retest without assuming retries. Release buffered input and resume jobs and writes. Reconcile producers and receivers from the first fact each producer publishes, including external and periodic facts. Stop and repair missing or mismatched deliveries.
 
 With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
 `ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
@@ -357,7 +357,7 @@ Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`)
 minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
-Check [RabbitMQ event consumers and streaming](#streaming--msk-is-deliberately-absent) before upgrading, even with streaming off. Keep disabled streaming off unless migrating consumers. For streaming, prepare `global.streaming` in target values only and follow the cutover above. Remove `STREAMING_CLOUDEVENTS_SOURCE` overrides from target `ledger.configmap`, `ledger.extraEnvVars` and ledger Secret. Verify source `ledger`, not `crm`, even with streaming off.
+Check [RabbitMQ event consumers and streaming](#streaming--msk-is-deliberately-absent) before upgrading. Follow that cutover only for the cases listed. Keep streaming off if disabled unless migrating consumers. Prepare `global.streaming` only in target values. Remove `STREAMING_CLOUDEVENTS_SOURCE` from target `ledger.configmap`, `ledger.extraEnvVars` and ledger Secret. Verify source `ledger`, not `crm`, even with streaming off.
 
 The defaults below describe a new installation with onboarding, transaction, CRM and native
 fees on one DocumentDB cluster using `midaz`. On upgrade, retain each module's database,
@@ -455,20 +455,20 @@ paths of their original mounts. Never replace an existing key with an arbitrary 
 Any other `global.env.name` than `production` lets the ledger run with **no
 authentication**: evaluation only.
 
-Everything except the `MONGO_*` unsuffixed block lands on **`ledger.configmap`**.
-There is no separate onboarding deployment and no separate transaction
-deployment — the ledger container is unified and carries both variable sets.
+Configure onboarding and transaction in one ledger deployment.
+Use `ledger.configmap` for non-secret connection settings except unsuffixed `MONGO_*`.
+Keep passwords in Secrets.
 
 ### Users: created by the chart
 
-Use administrator credentials for bootstrap only on new installations. Check [DocumentDB TLS](#documentdb-tls) first.
-For each permitted Job, set `enabled: true`, `connection.host` to `endpoint` and both `useExistingSecret.name` entries.
-PostgreSQL/DocumentDB use `port`. For AmazonMQ use `connection.protocol: https`, `connection.port: "443"` for
-management and `connection.portAmqp: "5671"` (`port`) for AMQPS. The stock RabbitMQ Job does not verify the broker
-certificate. For verified TLS, disable `global.externalRabbitmqDefinitions.enabled` and `rabbitmq.enabled` and provision
-both users and the chart's broker definitions through reviewed code that verifies CA and hostname before authentication.
+Use separate bootstrap administrators on install and upgrade, never for new ledger connections. Check [DocumentDB TLS](#documentdb-tls).
+The stock PostgreSQL and RabbitMQ Jobs do not verify server identity. Outside evaluation, disable `global.externalPostgresDefinitions.enabled`,
+`global.externalRabbitmqDefinitions.enabled` and `rabbitmq.enabled`. Provision in reviewed code before Helm.
+Verify RDS with `sslmode=verify-full` and its CA; verify AmazonMQ's CA and hostname before authentication.
+For permitted Jobs set `enabled: true`, `connection.host: <endpoint>` and both `useExistingSecret.name` entries. PostgreSQL/DocumentDB use `port`.
+AmazonMQ: `connection.protocol: https`, `connection.port: "443"` (management), `connection.portAmqp: "5671"` (AMQPS).
 
-| Under `global` | Admin Secret, from that datastore's `secret_name` | App Secret for that Job's datastore/user: new passwords on install, existing ones on upgrade |
+| Under `global` | Admin Secret from `secret_name` | App Secret per Job and user (rotation rules below) |
 |---|---|---|
 | `externalPostgresDefinitions` | `postgresAdminLogin`: `DB_USER_ADMIN`, `DB_ADMIN_PASSWORD` | `midazCredentials`: `DB_PASSWORD_MIDAZ` |
 | `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz` on a new installation), `MONGO_APP_PASSWORD` |
@@ -517,22 +517,22 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
   credentials and verify current access first. A new value in `tracer.secrets.DB_PASSWORD`
   cannot reach a plain Helm `pre-upgrade` hook: Helm updates the normal Secret afterward.
   Argo CD uses a `Sync` migration hook instead; it does not have that pre-upgrade ordering.
-- Keep each connection's current password. Enabled Jobs run at every upgrade: a changed
-  password replaces the one in DocumentDB and RabbitMQ under the running pods, and never
-  the one in PostgreSQL. Rotate separately, with callers and workers paused:
-  1. When rotating PostgreSQL's existing `midaz` role, connect to the RDS primary as the
-     database administrator with `psql` and run `\password midaz`. The bootstrap Job skips
-     an existing role; it does not rotate its password.
+- Generate distinct random passwords. Keep only private, non-default passwords on upgrade.
+  Enabled Jobs update changed passwords on upgrade in DocumentDB and RabbitMQ (since chart 9.2.8), not PostgreSQL.
+  Pause callers and workers before rotation.
+  1. For PostgreSQL, connect to the RDS primary as administrator with
+     `psql`, `sslmode=verify-full` and the RDS CA.
+     Run `\password midaz`.
   2. For Midaz's chosen datastore/user, update both the declared provisioning's app credential source
      (the bootstrap Job's app Secret only where permitted) and each consumer's effective source. Keep their passwords
      equal, including a retained `mongodb-root-password` override. Include enabled CRM and Tracer; its `DB_PASSWORD`
      must resolve to the new password before its `pre-upgrade` migration hook. For Console, update only its provisioning
      credential source first, keeping it separate from the unchanged runtime source/configuration. Update managed external
      sources and wait for all affected Secrets to sync before upgrading.
-  3. For TLS-enabled DocumentDB, execute independent [declared provisioning](#documentdb-tls) with verified CA/hostname
-     and keep both stock MongoDB Jobs off. Run a Helm upgrade or Argo CD sync for each release with changed managed values,
-     even with its Job off, or whenever a permitted Job must run, even if only external Secret contents changed, not Secret
-     names or Helm values. Midaz's enabled bootstrap Jobs run `post-install,pre-upgrade` / `Sync`. Console's separate release runs
+  3. Provision independently for disabled Jobs. Follow [DocumentDB TLS](#documentdb-tls).
+     Upgrade or sync releases with changed managed values,
+     even with its Job off. Also upgrade or sync whenever a permitted Job must run, even for Secret content changes alone.
+     Midaz bootstrap Jobs run `post-install,pre-upgrade` / `Sync`. Console's separate release runs
      `post-install,post-upgrade` / `PostSync`: retain its previous runtime configuration through this first rollout.
      Verify provisioning and direct access with the new credentials as every application user to PostgreSQL, each configured
      DocumentDB database and RabbitMQ. Pod readiness is not proof. Only then switch Console's effective runtime credential
@@ -553,10 +553,10 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
   keeps administrator-managed provisioning, leave that Job off: `midaz` has no rights on
   tables another user created. Set users explicitly: an unset user defaults to `midaz`,
   and readiness does not prove MongoDB access.
-- For RabbitMQ, verify `RABBITMQ_DEFAULT_USER` and `RABBITMQ_CONSUMER_USER` resolve to `transaction`
-  and `consumer`. Set `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` in the ledger Secret on every
-  install and upgrade. Match provisioning exactly, including the Job's app Secret when enabled. Keep existing
-  passwords for these users. Generate new ones only for new logins.
+- RabbitMQ: set `RABBITMQ_DEFAULT_USER` to `transaction` and `RABBITMQ_CONSUMER_USER` to `consumer`.
+  On install and upgrade, match `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` in the ledger Secret
+  to provisioning, including any Job app Secret.
+  Check legacy credentials below before upgrading.
 
 ### postgres → `ledger.configmap`
 
@@ -566,14 +566,14 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
 | `port` | `DB_ONBOARDING_PORT`, `DB_TRANSACTION_PORT` |
 | `replica_endpoint` (or the primary when there is no replica) | `DB_ONBOARDING_REPLICA_HOST`, `DB_TRANSACTION_REPLICA_HOST` |
 
-There is **no plain `DB_HOST` / `DB_PORT`** on the application containers — those
-names exist only inside the chart's bootstrap Jobs. Do not wire them.
+The ledger ignores `DB_HOST` and `DB_PORT`.
+Enabled Tracer needs both: check `tracer.configmap` and datastore overrides.
 
-`DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME` are **not** emitted: the chart defaults,
-`onboarding` and `transaction`, are the databases its Job creates.
+Terraform omits `DB_ONBOARDING_NAME` and `DB_TRANSACTION_NAME`. Match chart 11.11.1's `templates/bootstrap-postgres.yaml`:
+provision the `midaz` role and databases `onboarding`, `transaction` and, if enabled, `tracer`. Include database privileges and schema grants, including `CREATE` on `public` for each migration user.
 
-The replica host and port are always emitted, and point at the primary when there is no
-read replica. The ledger does not start without the replica passwords.
+Without a replica, its host and port point to the primary.
+The ledger still requires replica passwords.
 
 ### documentdb → `ledger.configmap` (and `crm.configmap`)
 
@@ -617,9 +617,9 @@ Use institution-managed provisioning declared as code, e.g. a reviewed Job with
 Secrets, never arguments; no ad hoc grants. Provision each app user, its password (current on upgrade)
 and full database roles, with separate admin, runtime and Console credentials.
 Check [Console collisions](#users-created-by-the-chart) before any change.
-Verify CA and hostname for each actual client, including provisioning and Console, before sending
-credentials; then verify logins before cutover. Provisioning success does not configure runtime trust.
-Stop before cutover if any client cannot verify trust; never bypass it or disable existing TLS.
+Require CA and hostname verification before authentication in every client, including provisioning and Console.
+Rehearse on a separate TLS-enabled cluster. To enable TLS, pause all consumers, apply the setting and reboot every instance.
+Switch all clients together. Test every connection before resuming. Never disable TLS.
 All three templates still ship TLS `"disabled"`, matching `products/shared-resources/documentdb`,
 not advice to enable it alone. Without TLS, clients including the Jobs send passwords across the VPC in clear.
 
@@ -679,22 +679,22 @@ by default, replaces a node that is not Ready for 30 minutes. Terraform does not
 | `port` (5671) | `RABBITMQ_PORT_HOST` |
 | literal `"amqps"` | `RABBITMQ_URI` |
 
-`RABBITMQ_PORT_HOST` is the AMQPS port. `helm_values` also emits `RABBITMQ_PORT_AMQP`
-and `RABBITMQ_PROTOCOL`, which this chart ignores.
+AmazonMQ requires `amqps`, not the chart default `amqp`. `RABBITMQ_URI` is the scheme.
+`RABBITMQ_PORT_HOST` is the AMQPS port. For ledger 4.8 the chart ignores the other outputs
+`RABBITMQ_PORT_AMQP` and `RABBITMQ_PROTOCOL`. Use the raw `RABBITMQ_HOST` for certificate
+verification (`*.mq.{region}.on.aws`). Regenerate values from `terraform output` and
+render again after broker replacement.
 
-`RABBITMQ_URI` is a **scheme**, not a URI. `amqps` is mandatory: AmazonMQ for RabbitMQ
-publishes no plaintext AMQP listener, so the chart default `amqp` cannot connect at all.
+**Legacy credentials.** Charts through 9.2.8 shipped static RabbitMQ definitions. On AmazonMQ too,
+drain and pause all callers before upgrade. Move legacy `midaz` callers to individual logins, verify
+access, then retire `midaz` through declared provisioning. The Job removes it only on bundled brokers.
+If either ledger password is public or unverified, rotate both independently before upgrading.
+Follow the paused procedure above. Jobs through 9.2.7 skip existing users.
 
-**`RABBITMQ_HOST` is the raw broker host**, always, with no switch to flip. The
-client speaks AMQPS and the broker certificate covers `*.mq.{region}.on.aws`
-only, so it is the one host that works. The cost is that replacing the broker
-changes `RABBITMQ_HOST` and is therefore a Helm values change — regenerated by
-`terraform output`, so nothing is hardcoded, but the release has to be
-re-rendered.
-
-The ledger does not start until the [chart's Job](#users-created-by-the-chart) has created
-the users `transaction` and `consumer` and the queues; use the management and AMQPS
-connection settings above.
+Provision independently or use the permitted [chart Job](#users-created-by-the-chart).
+Create or update `transaction` and `consumer` with the `management` tag, not `administrator`, then load
+`files/rabbitmq/load_definitions.json` from chart 11.11.1. Verify both logins and queues.
+Never reimport old definitions or restore old credentials on rollback.
 
 ### Turning the subcharts off
 
