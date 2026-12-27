@@ -1,5 +1,14 @@
 # Lerian-terraform-foundation Changelog
 
+## [3.0.1](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v3.0.1)
+
+🔄 Behavior changes:
+- The AWS guide now has new installations keep the chart's Valkey instead of using ElastiCache, because in non-cluster mode ElastiCache does not persist every write, so a failover can lose a confirmed balance change or let a request post twice. The trade-off is a single pod in one Availability Zone, so posting stops until it recovers. The guide now covers sizing, safe recovery of the volume after node failure, and EKS node replacement. Existing ElastiCache installations keep their current store, and the stack, inputs and outputs remain available. (#122, @fredcamaral)
+
+[Compare changes](https://github.com/LerianStudio/lerian-terraform-foundation/compare/v3.0.0...v3.0.1)
+
+---
+
 ## [3.0.0](https://github.com/LerianStudio/lerian-terraform-foundation/releases/tag/v3.0.0)
 
 ⚠️ Breaking changes / action required:
