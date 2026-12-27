@@ -130,7 +130,7 @@ output "master_username" {
 }
 
 output "tls_enabled" {
-  description = "Whether local var.documentdb_tls is enabled; not shared-cluster TLS discovery. Only controls tls=true in MONGO_*_PARAMETERS; helm_values always uses the raw endpoint. In shared mode, verify actual cluster TLS and match this input and every client's CA/hostname prerequisites before connecting."
+  description = "Whether local var.documentdb_tls is enabled; not shared-cluster TLS discovery. Within helm_values, this input only controls tls=true in MONGO_*_PARAMETERS; the host always uses the raw endpoint. In shared mode, verify actual cluster TLS and match this input and every client's CA/hostname prerequisites before connecting."
   value       = var.documentdb_tls == "enabled"
 }
 

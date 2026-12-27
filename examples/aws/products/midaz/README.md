@@ -82,8 +82,8 @@ brokers, TLS, SASL mechanism, username, password source/overrides, topics and co
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
 Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, inventory every
-publisher and consumer on shared or dedicated MSK. Only Hub users must check the target Hub's contract
-and expanded subscription PATCH support before pausing; stop if unsupported. Raw Kafka-only migrations
+publisher and consumer on shared or dedicated MSK. Before pausing, Hub users must check the target Hub's contract
+and, only when changing event selectors or their major pins, expanded subscription PATCH support; stop if unsupported. Raw Kafka-only migrations
 require no Hub. Pause all affected writes. Move topics `lerian.streaming.ledger_<resource>.<event>` to
 `lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to `studio.lerian.ledger.<resource>.<event>`,
 normalizing hyphens to underscores; old topics already use underscores. CRM events move to the same topic
@@ -479,7 +479,7 @@ MongoDB Jobs stay off regardless of collisions; every client must meet [Document
   `configmap.MONGODB_DB_NAME`, keeping the cluster, port, database and required connection parameters.
   For TLS, use independent declared provisioning and configure Console runtime trust separately.
   Without TLS, the stock-Job path uses `global.externalMongoDefinitions.connection.host` and `.port`
-  for that cluster, with `global.externalMongoDefinitions.tls: false`. Under that same key, set
+  for that cluster, with `global.externalMongoDefinitions.tls: false`. Under `global.externalMongoDefinitions`, set
   `mongoAdminLogin.useExistingSecret.name` to its admin Secret (`MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`),
   `consoleCredentials.useExistingSecret.name` to a separate app Secret (`MONGO_APP_USER`, `MONGO_APP_PASSWORD`)
   and `consoleCredentials.roles` to the full role list for that database. An existing app Secret
