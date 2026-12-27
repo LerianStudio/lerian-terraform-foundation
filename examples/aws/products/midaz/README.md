@@ -79,19 +79,22 @@ the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave stan
 streaming off by default; it does not inherit the global enable flag. Compare renders before and after. For already-enabled
 CRM, pin only unintended inheritance: keep its brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, verify brokers, TLS, SASL mechanism, username and password change together.
-Before upgrading ledger 3.8 to 4.8 or routing CRM writes to ledger, inventory publishers, consumers and required deliveries on shared/dedicated MSK.
-Raw Kafka consumers need no Hub; verify their topics, headers, payloads and schema majors independently. Hub 1.3.0's regex alone is not compatibility:
-its validator rejects ledger 4.8's app-qualified `ce-type` and may quarantine hyphenated legacy types. The per-application topic/`ce-type`
-boundary starts at Hub 1.4.0, not a full cutover guarantee. Pin Hub **3.4.0** for this procedure: catalog `eventKey` and expanded subscription PATCH;
-3.3.0 lacks that PATCH. Before pausing, verify intended brokers, producer source, pinned Hub capabilities and consumer payload compatibility.
-If Hub deliveries need CRM events, plan all relevant CRM writes through ledger in the same cutover; never resume them through standalone CRM.
-Stop before pausing if that migration or any required capability is unavailable; ledger 3.8 cannot prove the new events.
-Pause affected business writes; let old publishers finish queued work and drain old publications through old consumers before retiring either.
-Check quarantined events and failed/pending destination deliveries separately from Kafka lag; resolve them before retirement. Never disable publishing with backlog.
+Before upgrading ledger 3.8 to 4.8 or routing CRM writes to ledger, inventory publishers, consumers and required event keys per destination on shared/dedicated MSK.
+Raw Kafka consumers need no Hub; verify their topics, headers, payloads and schema majors independently.
+Hub 1.3.0 rejects app-qualified `ce-type` and quarantines hyphenated types; Hub 1.4.0+ does not consume ledger 3.8 or CRM 3.8.4 per-event topics.
+If using Hub, select and pin a supported current stable chart/app pair, never downgrade. App 3.4.0 is only the catalog/PATCH capability floor, not a recommendation; 3.3.0 lacks that PATCH.
+Before pausing, verify intended brokers, producer source, target capabilities and payload compatibility against the [Hub upgrade guides](https://github.com/LerianStudio/helm/tree/main/charts/streaming-hub/docs).
+Stage a license with HTTPS access to `license.lerian.io`, dedicated Hub Redis/Valkey with `RATE_LIMIT_ENABLED=true`, `STREAMING_HUB_DASHBOARD_CURSOR_HMAC_KEY` (32 bytes, base64), and certificate-verifying database TLS.
+Plan the target image's actual required schema/migrations and chart prerequisites, not the 3.4.0 schema; the migrations Job defaults off. Plan to stop every Hub writer, including ingest, when crossing migration 28.
+If Hub needs CRM events, plan all relevant CRM writes through ledger in this cutover, never reopen them through standalone CRM. Stop before pausing if that migration or any required capability is unavailable; ledger 3.8 cannot prove new events.
+Before the pause, reconcile source-ledger activity and receiver receipts for already skipped/unconsumed legacy events, quarantine and failed/pending deliveries; Kafka lag alone cannot account for them.
+Quarantine is rate-limited and incomplete; neither legacy nor target Hub supplies automatic quarantine replay. Coordinate missing deliveries with receivers and record their resolution, without assuming replay.
+Pause affected business writes; let old publishers finish queued work. Keep the old Hub and old consumers active until old topics and destination deliveries drain; never upgrade Hub or switch consumers first.
+Repeat source/receiver reconciliation after the drain, including quarantine and failed deliveries, before retiring old paths. Never disable publishing with backlog or silently abandon unresolved deliveries.
+Only then, with business writes still paused, stop all Hub writers (ingest/all/delivery) if crossing migration 28, apply and verify the target image's migrations, then upgrade Hub before ledger 4.8 starts.
 Keep writes paused through ledger 4.8 and all [Helm prerequisites](#helm-handoff). Coordinate consumer cutover without a gap; do not assume dual read.
-Raw consumers retain old subscriptions while old publishers/backlog remain. Move `lerian.streaming.ledger_<resource>.<event>` to
-`lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to `studio.lerian.ledger.<resource>.<event>`,
-normalizing hyphens to underscores; old topics already use underscores. Mappings alone do not prove payload compatibility.
+Raw consumers retain old subscriptions while old publishers/backlog remain, then move `lerian.streaming.ledger_<resource>.<event>` to `lerian.streaming.ledger`.
+Select the required `ce-type` before any side effect and ignore other types on that shared topic. Map `studio.lerian.<resource>.<event>` to `studio.lerian.ledger.<resource>.<event>`, normalizing hyphens to underscores; old topics already use underscores.
 CRM events move only for writes ledger handles; `<event>` below means `created`, `updated` or `deleted` in the first two rows:
 
 | CRM 3.8.4 topic | CRM 3.8.4 `ce-type` | Ledger 4.8 `ce-type` |
@@ -100,20 +103,21 @@ CRM events move only for writes ledger handles; `<event>` below means `created`,
 | `lerian.streaming.crm_alias.<event>` | `studio.lerian.alias.<event>` | `studio.lerian.ledger.instrument.<event>` |
 | `lerian.streaming.crm_alias.related_party_deleted` | `studio.lerian.alias.related-party-deleted` | `studio.lerian.ledger.instrument.related_party_deleted` |
 
-With ledger 4.8 running, Hub users keep business writes paused until its manifest refresh succeeds: single-tenant Hub uses the ledger base URL in
-`STREAMING_HUB_MANIFEST_SOURCES` and declared manifest client credentials if protected; no manual grants. Multi-tenant Hub discovers producers
-through tenant credentials; setting that variable there prevents boot. The refresh default is 300 seconds; elapsed time is not proof.
+Renaming is not payload proof: CRM 3.8.4's `related-party-deleted` carries `aliasId`; ledger 4.8.0's `related_party_deleted` carries `instrumentId`, both at schema `1.0.0`.
+With ledger 4.8 running, Hub users keep business writes paused until its manifest refresh succeeds: single-tenant Hub uses the ledger base URL in `STREAMING_HUB_MANIFEST_SOURCES` and declared manifest client credentials if protected; no manual grants.
+Multi-tenant Hub discovers producers through tenant credentials; setting that variable there prevents boot. The refresh default is 300 seconds; elapsed time is not proof.
 Confirm `GET /v1/catalog` contains every exact required `eventKey` and effective schema major; a catalog entry alone does not prove ingestion or delivery.
 Apply exact underscore keys in `event_types`, `event_majors` and `ce-type`: `operation_route.created`, `operation_route.updated`, `operation_route.deleted`,
 `transaction_route.created`, `transaction_route.updated`, `transaction_route.deleted`; rename `alias.created`, `alias.updated`, `alias.deleted` to `instrument.created`, `instrument.updated`, `instrument.deleted`.
-Also rename `alias.related-party-deleted` → `instrument.related_party_deleted`, `balance.config-changed` → `balance.config_changed`,
-`balance.overdraft-drawn` → `balance.overdraft_drawn`, `balance.overdraft-repaid` → `balance.overdraft_repaid`, `balance.overdraft-cleared` → `balance.overdraft_cleared`.
-Enumerate actual keys, never wildcard expansion. `GET /v1/subscriptions/:id`; PATCH only explicit filters/pins that change, using its `ETag` as `If-Match` and `X-Idempotency`.
-Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries;
-PATCH replaces supplied lists/maps. Preserve unrelated deliveries and origin restrictions; never expand to a wildcard. Replace a wrong immutable `origin` only via coordinated, verified subscription replacement.
-Catalog checks are not the reopening gate. Have subscriptions and actual consumer topic/partition assignments ready before controlled, explicitly authorized verification write(s) through ledger.
-Correlate each verification event through ingestion to its actual destination for every affected route; check quarantine and failed delivery separately. Raw consumers must also prove destination processing.
-Reopen business writes only after delivery succeeds for all affected routes; keep relevant CRM writes on ledger. Stop on any unsupported required key, major or operation.
+Also rename `alias.related-party-deleted` → `instrument.related_party_deleted`, `balance.config-changed` → `balance.config_changed`, `balance.overdraft-drawn` → `balance.overdraft_drawn`, `balance.overdraft-repaid` → `balance.overdraft_repaid`, `balance.overdraft-cleared` → `balance.overdraft_cleared`.
+Enumerate actual keys, never wildcard expansion. `GET /v1/subscriptions/:id`; PATCH only changed explicit filters/pins, using its `ETag` as `If-Match` and a new caller-chosen `X-Idempotency` key for each distinct request.
+Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
+Preserve unrelated deliveries and origin restrictions; never widen to a wildcard. Replace a wrong immutable `origin` only via coordinated, verified subscription replacement. Audit ledger-origin catch-alls and confirm each destination may receive the newly included CRM keys before writes.
+Catalog checks are not the reopening gate. Have subscriptions and actual consumer topic/partition assignments ready before verification writes through ledger.
+Require explicit authorization, an isolated test organization/ledger and dedicated test accounts; notify cooperating receivers before writes, including reversals, overdrafts and deletions needed to exercise required keys.
+Correlate every required event key through ingestion to processing/receipt at each destination; raw consumers need the same proof. Check quarantine and failed delivery separately.
+If any key cannot be produced safely, any destination fails, or a required key/major/operation is unsupported, keep business writes paused and coordinate recovery; do not blindly roll back after new ledger writes.
+Reopen business writes only after those proofs succeed for each required event key to each destination; keep relevant CRM writes on ledger.
 With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
 `ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
 require proven per-tenant publishing with `STREAMING_TENANT_KAFKA=true` and a consumer on the same
