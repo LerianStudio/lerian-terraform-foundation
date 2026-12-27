@@ -83,7 +83,7 @@ and after: for already-enabled CRM, pin only unintended inherited changes to kee
 brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
-Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, migrate consumers on either shared or dedicated MSK.
+Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, pause writes and inventory every old publisher and consumer on either shared or dedicated MSK.
 Move topics `lerian.streaming.ledger_<resource>.<event>` to `lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to
 `studio.lerian.ledger.<resource>.<event>`, normalizing hyphens to underscores; old topic names already use underscores.
 CRM events move to the same topic only for writes ledger handles. Here `<event>` means `created`, `updated` or `deleted` in the first two rows:
@@ -94,8 +94,10 @@ CRM events move to the same topic only for writes ledger handles. Here `<event>`
 | `lerian.streaming.crm_alias.<event>` | `studio.lerian.alias.<event>` | `studio.lerian.ledger.instrument.<event>` |
 | `lerian.streaming.crm_alias.related_party_deleted` | `studio.lerian.alias.related-party-deleted` | `studio.lerian.ledger.instrument.related_party_deleted` |
 
-Retain old subscriptions while old publishers or backlog remain. These routing mappings do not imply payload compatibility.
-With multi-tenant mode and `STREAMING_TENANT_KAFKA=true`, use `lerian.streaming.<tenant-key>.ledger` through Tenant Manager brokers, independent of shared/dedicated MSK; `<tenant-key>` is the lowercase, dashless tenant UUID.
+Raw Kafka consumers must retain old subscriptions while old publishers or backlog remain; these routing mappings do not imply payload compatibility.
+Streaming Hub 1.3.0 consumes the old topic/header contract; 1.4.0 consumes application topics. Do not assume dual read: stop every old publisher and drain the old backlog through the old consumer before retiring it. Coordinate a compatible Hub migration while writes remain paused, with no consumer gap. Hub 1.3.0 rejects hyphenated event types, including the old related-party event.
+After ledger 4.8 runs, before switching producers or routing writes to it, read `GET /v1/catalog` on the target Hub. Update subscriptions' `event_types` with exact `eventKey` values and supported schema majors, not Kafka topics or `ce-type` values. Replace explicit `alias.created`, `alias.updated` and `alias.deleted` with `instrument.created`, `instrument.updated` and `instrument.deleted`; check `instrument.related_party_deleted` and every other normalized key against that catalog. Preserve unrelated entries and per-key `event_majors` pins: PATCH replaces both lists/maps when supplied. Do not expand to a wildcard; stop if a required key or major is unsupported. Confirm delivery before resuming production writes.
+With multi-tenant mode and `STREAMING_TENANT_KAFKA=true`, use `lerian.streaming.<tenant-key>.ledger` through Tenant Manager brokers, independent of shared/dedicated MSK; `<tenant-key>` is the lowercase, dashless tenant UUID. The default Hub consumer is not proof of tenant-topic support: verify the target Hub's per-tenant consumer matches those brokers and topics before switching.
 Enabled Tracer inherits `global.streaming.enabled` unless overridden. Keep its deliberate
 streaming settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
@@ -344,17 +346,17 @@ Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`)
 minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
-Before any Helm upgrade, remove pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`, `ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
+Before any Helm upgrade with streaming enabled, migrate the intended brokers and security settings to `global.streaming` [as above](#streaming--msk-is-deliberately-absent) before removing old overrides; keep disabled streaming disabled. Then remove pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`, `ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
 
 The defaults below describe a new installation with onboarding, transaction, CRM and native
 fees on one DocumentDB cluster using `midaz`. On upgrade, retain each module's database,
 data and full connection (scheme, host, port, user, password, TLS/CA and parameters) in its
 ConfigMap and Secret. Do not overwrite a separate CRM or already-native fees connection
 with onboarding's output or global defaults. While enabled, CRM's unsuffixed settings and
-Secret must match the ledger's CRM connection. The common MongoDB Job manages one user on
+Secret must match the ledger's CRM connection. MongoDB provisioning manages one user on
 its configured cluster only: its admin/app Secrets and complete roles list apply there,
-not to other clusters. Keep their existing provisioning; declare role changes in the
-provisioning chart, never with hand-edited grants.
+not to other clusters. Keep their existing declared provisioning; for TLS-enabled DocumentDB,
+[replace the stock MongoDB Job](#documentdb-tls). Declare role changes as code, never with hand-edited grants.
 
 The ledger Secret is yours: set `ledger.useExistingSecret: true` and
 `ledger.existingSecretName`. On an upgrade from a Secret the chart made, pick another name and
@@ -362,7 +364,7 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 
 | Where | Key | Value |
 |---|---|---|
-| `ledger.configmap` (passwords in the ledger Secret) | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, set `MONGO_*_TLS_CA_CERT` in `ledger.configmap` to base64-encoded PEM content, not a file path or a Secret value. Never substitute the plugin-fees database. Set the complete `global.externalMongoDefinitions.midazCredentials.roles` list for databases on the Job's cluster only: Helm replaces lists |
+| `ledger.configmap` (passwords in the ledger Secret) | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, set `MONGO_*_TLS_CA_CERT` in `ledger.configmap` to base64-encoded PEM content, not a file path or a Secret value. Never substitute the plugin-fees database. Declare the complete database role list in provisioning; `global.externalMongoDefinitions.midazCredentials.roles` applies only where the stock Job is permitted by the [TLS prerequisites](#documentdb-tls): Helm replaces lists |
 | the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD: approle` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR`, `KMS_VAULT_ADDR` and `KMS_VAULT_AUTH_METHOD: approle` in `crm.configmap`, and supply `KMS_VAULT_ROLE_ID` and `KMS_VAULT_SECRET_ID` through `crm.useExistingSecret: true` and `crm.existingSecretName` (copy its current keys to a differently named external Secret first) |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
 | `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
@@ -424,8 +426,10 @@ new authorization.
    in `legacy` if it cannot read the ledger version. Do not run the guide's retirement step earlier.
 
 For the single-cluster example, renaming only the CRM database to `crm_renamed`, with native
-fees on the default `fees`, still needs all four roles. While `crm.enabled` is true, its
-`MONGO_NAME` must match the ledger's `MONGO_CRM_NAME`:
+fees on the default `fees`, still needs all four roles. The Job configuration below applies
+only where the [TLS prerequisites](#documentdb-tls) permit that Job; with TLS, declare these
+roles in the independent provisioning instead and keep the stock Job off. While `crm.enabled`
+is true, its `MONGO_NAME` must match the ledger's `MONGO_CRM_NAME`:
 
 ```yaml
 global:
@@ -467,13 +471,16 @@ deployment — the ledger container is unified and carries both variable sets.
 ### Users: created by the chart
 
 For a new installation, Terraform's administrators are for bootstrap, not the ledger.
-Three chart Jobs create `onboarding` and `transaction`, the user `midaz` in PostgreSQL and
-DocumentDB, and RabbitMQ's users and queues. Enable only the Jobs managing the datastore
-and user selected above: set `enabled: true`, `connection.host` to that datastore's
-`endpoint` and both `useExistingSecret.name`. For PostgreSQL and DocumentDB, set
-`connection.port` to the datastore's `port` output. For AmazonMQ, set
-`connection.protocol: https`, `connection.port: "443"` for management and
-`connection.portAmqp: "5671"` (the `port` output) for AMQPS:
+The chart ships three Jobs for PostgreSQL databases/users, DocumentDB users and RabbitMQ
+users/queues. For TLS-enabled DocumentDB, keep the MongoDB Job off and use the independent
+declared provisioning in [DocumentDB TLS](#documentdb-tls), also for rotation.
+The following stock-Job settings and execution steps apply only where those prerequisites
+permit the Job. Enable only the Jobs managing the datastore and user selected above:
+set `enabled: true`, `connection.host` to that datastore's `endpoint` and both
+`useExistingSecret.name`. For PostgreSQL and DocumentDB, set `connection.port` to the
+datastore's `port` output. For AmazonMQ, set `connection.protocol: https`,
+`connection.port: "443"` for management and `connection.portAmqp: "5671"`
+(the `port` output) for AMQPS:
 
 | Under `global` | Admin Secret, from that datastore's `secret_name` | App Secret for that Job's datastore/user: new passwords on install, existing ones on upgrade |
 |---|---|---|
@@ -483,14 +490,21 @@ and user selected above: set `enabled: true`, `connection.host` to that datastor
 
 If neither Console collision below exists, take no Console action.
 
-- On the Midaz MongoDB Job's cluster, check two independent collisions: product-console's
+- On the ledger's DocumentDB cluster, check two independent collisions: product-console's
   runtime shares the ledger login (default `midaz`), even with the Console Job off; or an
   enabled Console Job targets the ledger user, even with a distinct runtime login. Before
-  any upgrade or sync, prevent that Job from touching the ledger user. If the runtime
-  already has a distinct working login, disable the colliding Console Job and keep the
-  runtime user, password and existing provisioning unchanged.
-  Otherwise, in a separate Console upgrade or sync, target its current cluster, port and
-  TLS settings under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
+  any change, prevent that Job from touching the ledger user. If the runtime already has
+  a distinct working login, disable the colliding Console Job and keep the runtime user,
+  password and existing declared provisioning unchanged.
+  Otherwise, for TLS-enabled DocumentDB, keep the Console Job off. Use the independent
+  [declared provisioning](#documentdb-tls) for a new, unused Console-only user and password,
+  with its complete roles for the existing `configmap.MONGODB_DB_NAME`. Keep the current
+  cluster, port, database and full runtime connection parameters. Verify the new login with
+  CA and hostname validation before switching `configmap.MONGODB_USER` and the Console
+  Secret's `MONGODB_PASS`, then roll out and verify Console access. Stop if this is not ready.
+  The following stock-Job path applies only where the TLS prerequisites permit it:
+  in a separate Console upgrade or sync, target its current cluster, port and TLS settings
+  under `global.externalMongoDefinitions`. Set `mongoAdminLogin.useExistingSecret.name`
   there to an admin Secret containing that cluster's working `MONGO_ROOT_USER` and
   `MONGO_ROOT_PASSWORD`. Set `consoleCredentials.useExistingSecret.name` to a separate app
   Secret containing a new, unused Console-only `MONGO_APP_USER` and a new `MONGO_APP_PASSWORD`.
@@ -503,12 +517,12 @@ If neither Console collision below exists, take no Console action.
   `global.externalMongoDefinitions.enabled: true` while the Console keeps its current login.
   After it succeeds, set `configmap.MONGODB_USER` to the new user and the Console Secret's
   `MONGODB_PASS` to the Job's `MONGO_APP_PASSWORD` (`consoleCredentials.password` without an
-  existing Secret), then roll out and verify Console access. Finish before Midaz runs its
-  MongoDB Job (`post-install,pre-upgrade` / `Sync`), which replaces the old user's password
-  and roles. The Console Job runs `post-install,post-upgrade` / `PostSync`: switching the
-  runtime login before provisioning can block user creation on readiness. On later upgrades,
-  keep the established Console-only credentials and provisioning; do not repeat the
-  separation or generate another password.
+  existing Secret), then roll out and verify Console access. The Console Job runs
+  `post-install,post-upgrade` / `PostSync`: switching the runtime login before provisioning
+  can block user creation on readiness. Finish either separation path before Midaz
+  provisioning replaces the ledger user's password or roles. On later upgrades, keep the
+  established Console-only credentials and provisioning; do not repeat the separation or
+  generate another password.
 - Before rotating RDS or DocumentDB, render the ledger, migration Jobs and enabled CRM/Tracer
   to identify each effective Secret and key. `postgresql.auth.existingSecret` supplies
   `password` for the ledger primaries and Tracer's `DB_PASSWORD` (runtime and migration),
@@ -540,18 +554,20 @@ If neither Console collision below exists, take no Console action.
   1. When rotating PostgreSQL's existing `midaz` role, connect to the RDS primary as the
      database administrator with `psql` and run `\password midaz`. The bootstrap Job skips
      an existing role; it does not rotate its password.
-  2. For the chosen datastore/user, update both the applicable bootstrap Job's app Secret
-     and each consumer's effective source (component Secret or retained operator Secret).
-     For example, set the Job's `MONGO_APP_PASSWORD` and the retained operator Secret's
-     `mongodb-root-password` to the same new password. Include enabled CRM and Tracer consumers;
-     Tracer's `DB_PASSWORD` must resolve to the new password before its `pre-upgrade`
-     migration hook runs. Update managed external sources and wait for all Secrets to sync
-     before upgrading.
-  3. Run a Helm upgrade or Argo CD sync to execute the enabled bootstrap Jobs
-     (`post-install,pre-upgrade` / `Sync`); editing a Secret alone runs none. Wait for the Jobs
-     to succeed and verify direct access with the application users and new credentials to
-     PostgreSQL, each configured DocumentDB database and RabbitMQ. Do not wait for a pod to
-     become Ready as proof that its MongoDB credentials work.
+  2. For the chosen datastore/user, update both the declared provisioning's app credential
+     source (the bootstrap Job's app Secret only where permitted) and each consumer's
+     effective source (component Secret or retained operator Secret). Keep their passwords
+     equal, including a retained `mongodb-root-password` override. Include enabled CRM and
+     Tracer consumers; Tracer's `DB_PASSWORD` must resolve to the new password before its
+     `pre-upgrade` migration hook runs. Update managed external sources and wait for all
+     Secrets to sync before upgrading.
+  3. For TLS-enabled DocumentDB, execute the independent [declared provisioning](#documentdb-tls)
+     with verified CA/hostname and keep the stock MongoDB Job off. For permitted enabled
+     bootstrap Jobs, run a Helm upgrade or Argo CD sync (`post-install,pre-upgrade` / `Sync`);
+     editing a Secret alone runs none. Wait for provisioning to succeed and verify direct
+     access with the application users and new credentials to PostgreSQL, each configured
+     DocumentDB database and RabbitMQ. Do not wait for a pod to become Ready as proof that
+     its MongoDB credentials work.
   4. Existing Secrets do not change the chart's Secret checksum. After provisioning and
      validation, run `kubectl rollout restart deployment/<deployment> -n <namespace>` for
      every consumer of the changed login, including enabled CRM and Tracer where applicable.
@@ -613,13 +629,15 @@ default, so omitting it makes every write fail. `tls=true` is appended when
 
 #### DocumentDB TLS
 
-Keep `MONGO_*_HOST` as the actual DocumentDB writer endpoint covered by the cluster certificate. `documentdb_tls = "enabled"` appends `tls=true` to `MONGO_*_PARAMETERS`; it changes neither the host nor the other clients' trust settings.
+Keep `MONGO_*_HOST` as the actual DocumentDB writer endpoint covered by the cluster certificate. `documentdb_tls = "enabled"` appends `tls=true` to `MONGO_*_PARAMETERS`; retain mandatory `retryWrites=false` and all other required parameters. This does not configure other clients' trust.
 For ledger 4.8 with lib-commons/v7 v7.54.0, URI-driven TLS trusts the embedded AWS RDS CA bundle; no CA mount is required. A custom CA uses base64-encoded PEM in `ledger.configmap.MONGO_*_TLS_CA_CERT`, not a file path or Secret.
-Standalone CRM 3.8.4 needs its own `crm.configmap.MONGO_TLS_CA_CERT` with base64-encoded PEM when its CA is not already trusted.
-For chart 11.11.1's MongoDB Job, set `global.externalMongoDefinitions.tls.enabled: true` and `global.externalMongoDefinitions.tls.insecure: false`.
-`insecure` defaults to `true`, which skips both certificate and hostname checks. The chart exposes no custom CA setting for this Job.
-Verify CA trust and the actual writer hostname for each client before sending credentials; stop if trust cannot be established. Do not disable verification.
-TLS remains `"disabled"` in all three examples, matching `products/shared-resources/documentdb`. Without TLS, the Job also sends the `midaz` password across the VPC in clear.
+Standalone CRM 3.8.4 must set `crm.configmap.MONGO_TLS_CA_CERT` to single-line base64-encoded PEM of the [RDS CA bundle for the DocumentDB region](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html). Do not put the global bundle in an environment variable: Linux limits the size of a single variable. Ledger URI trust does not configure CRM trust.
+
+Chart 11.11.1's MongoDB Job uses stock `mongo:8`, without the RDS private CA or a setting to supply it. Its TLS `insecure` default skips certificate and hostname checks; setting it to `false` alone does not make bootstrap work. Product Console chart 4.5.30's Job also skips both checks when TLS is on. Do not use either stock Job for TLS-enabled DocumentDB.
+Before enabling TLS, or installing, upgrading or syncing against TLS-enabled DocumentDB, set `global.externalMongoDefinitions.enabled: false` in Midaz and Console. Use independent provisioning declared as code and managed by the institution, such as a reviewed provisioning Job using `mongosh --tls --tlsCAFile <region>-bundle.pem` and the actual writer host. Credentials must come from Secrets, never command arguments; no ad hoc manual grants or permission changes.
+That process must provision each application user, its selected password (the current one on upgrade) and the full role list for its chosen databases. Keep administrator, runtime and Console credentials separate. Check Console collisions [before any change](#users-created-by-the-chart); verify each login, CA trust and hostname before cutover. Stop if provisioning or trust is not ready; never bypass verification or disable TLS on an existing TLS cluster.
+
+All three example templates still ship with TLS `"disabled"`, matching `products/shared-resources/documentdb`; this is not advice to enable TLS in isolation.
 
 The unsuffixed `MONGO_*` block belongs to **CRM** (`crm.enabled`, false by
 default). It is emitted regardless so turning CRM on needs no second lookup.
@@ -716,7 +734,8 @@ in-cluster database nobody talks to.
 ## Secrets
 
 No stack outputs a password. External Secrets Operator reads `secret_name` into the admin
-Secret of the [chart's Jobs](#users-created-by-the-chart). The postgres secret is JSON
+Secret of the [chart's Jobs](#users-created-by-the-chart) or the independent [TLS provisioning](#documentdb-tls).
+The postgres secret is JSON
 (`username`, `password`). The other two hold only the password: the users are the outputs
 `master_username` and `admin_username`.
 

@@ -163,7 +163,7 @@ variable "parameter_group_family" {
 }
 
 variable "documentdb_tls" {
-  description = "Value of the DocumentDB \"tls\" cluster parameter: enabled or disabled. Safe to enable: helm_values always carries the raw *.docdb.amazonaws.com writer endpoint, which is exactly what the DocumentDB certificate covers, so hostname validation passes. Pair it with MONGO_*_TLS_CA_CERT in the chart (the global RDS CA bundle, which Terraform does not distribute)."
+  description = "Value of the DocumentDB \"tls\" cluster parameter: enabled or disabled. Before enabling TLS or installing/upgrading against TLS-enabled DocumentDB, follow ../README.md#documentdb-tls for independent declared provisioning with stock MongoDB Jobs off and verified client trust. Keep existing TLS enabled; stop if prerequisites are not ready."
   type        = string
   default     = "disabled"
 

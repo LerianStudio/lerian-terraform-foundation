@@ -27,11 +27,11 @@ allowed_security_group_ids = []
 allowed_cidr_blocks        = []
 
 ################################################################################
-# TLS remains "disabled", matching products/shared-resources/documentdb.
-# Before enabling it, follow ../../README.md#documentdb-tls for the ledger,
-# standalone CRM and MongoDB Job. Keep the actual writer endpoint and verify
-# each client's CA trust and hostname before sending credentials; stop if trust
-# cannot be established. Enabling TLS alone does not establish that trust.
+# Template TLS remains "disabled", matching products/shared-resources/documentdb;
+# never disable TLS on an existing TLS cluster. Before enabling TLS or using a
+# TLS cluster, follow ../../README.md#documentdb-tls for independent declared
+# provisioning with stock Midaz/Console MongoDB Jobs off and verified client trust.
+# Stop before cutover if provisioning or trust is not ready.
 ################################################################################
 
 documentdb_tls = "disabled"

@@ -86,11 +86,12 @@ Correct in dev, wrong anywhere else.
 
 ## TLS is the interesting decision
 
-`documentdb_tls` remains `"disabled"` in all three examples, matching
-`products/shared-resources/documentdb`. Before enabling it, follow
-[DocumentDB TLS](../README.md#documentdb-tls) for the ledger, standalone CRM and MongoDB Job.
-Keep the actual writer endpoint as `MONGO_*_HOST`; `documentdb_tls = "enabled"` appends
-`tls=true` to `MONGO_*_PARAMETERS` but does not configure every client's CA trust.
+All three example templates still ship with `documentdb_tls = "disabled"`, matching
+`products/shared-resources/documentdb`; do not disable TLS on an existing TLS cluster.
+Before enabling TLS or installing/upgrading against TLS-enabled DocumentDB, follow
+[DocumentDB TLS](../README.md#documentdb-tls): independent declared provisioning, stock
+Midaz/Console MongoDB Jobs off, and separate verified ledger/CRM trust. Stop before cutover
+if provisioning or trust is not ready; enabling TLS alone is insufficient.
 
 ## `MONGO_*_URI` is a scheme, not a URI
 

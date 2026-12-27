@@ -22,11 +22,11 @@ locals {
   #
   #   retryWrites=false  DocumentDB does not implement retryable writes. Drivers
   #                      default them ON, so omitting this makes every write fail.
-  #   tls=true           mirrors the cluster `tls` parameter. Pair it with
-  #                      MONGO_*_TLS_CA_CERT in the chart (the global RDS CA
-  #                      bundle), which Terraform does not distribute. Safe now
-  #                      that MONGO_*_HOST is the raw *.docdb.amazonaws.com
-  #                      endpoint — the name the certificate actually covers.
+  #   tls=true           mirrors the cluster `tls` parameter, not client trust.
+  #                      See ../README.md#documentdb-tls before enabling TLS or
+  #                      installing/upgrading against a TLS-enabled cluster:
+  #                      independent declared provisioning, stock MongoDB Jobs
+  #                      off, and verified CA/hostname for each client.
   #
   # CONFIRMAR no chart: whether the ledger joins MONGO_*_PARAMETERS onto the
   # connection string with a leading "?" or expects one already present. The value
@@ -174,8 +174,8 @@ output "tls_enabled" {
 #   MONGO_*_PASSWORD — the application's password, chosen by whoever runs the
 #     bootstrap Job. It is not in state and not in this secret, which holds the
 #     master.
-#   MONGO_*_TLS_CA_CERT — the global RDS CA bundle, distributed with the chart or
-#     mounted from a ConfigMap, not produced by Terraform.
+#   MONGO_*_TLS_CA_CERT — client-specific CA trust, not produced by Terraform;
+#     see ../README.md#documentdb-tls for CRM's regional bundle and ledger trust.
 #
 # CRM (crm.enabled, false by default) reads the UNSUFFIXED MONGO_HOST / MONGO_PORT
 # / MONGO_USER / MONGO_URI instead — see templates/crm/configmap.yaml. They are
