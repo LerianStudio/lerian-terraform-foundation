@@ -142,31 +142,22 @@ output "log_group_arn" {
 ################################################################################
 # Helm handoff
 #
-# SCOPE WARNING, AND A REAL GAP. Unlike the other four datastores in this tier,
-# there is currently NO chart variable that carries a Kafka broker address.
-#
-# The midaz chart (8.7.0, appVersion 3.8.0) defines exactly three streaming
-# variables — STREAMING_ENABLED, STREAMING_SASL_PASSWORD and
-# STREAMING_TLS_CA_CERT — and STREAMING_ENABLED is not even present in
-# values.yaml; the "false" lives only in templates/ledger/configmap.yaml and
-# templates/crm/configmap.yaml. STREAMING_BROKERS DOES NOT EXIST.
-#
-# So the bootstrap list below has to be injected through ledger.extraEnvVars /
-# crm.extraEnvVars until the chart grows a variable for it. STREAMING_BROKERS is
-# emitted here under the name the module README already uses, so that the day
-# the chart adds it, the wiring is a rename and not a discovery exercise.
+# The midaz chart takes these two values in global.streaming (enabled, brokers), not in
+# ledger.configmap: its schema refuses STREAMING_BROKERS there. They are not enough to
+# connect. TLS, the SASL mechanism, the username and the password are also needed: see
+# "Streaming / MSK" in products/midaz/README.md.
 #
 # NOT emitted here, on purpose:
-#   STREAMING_SASL_PASSWORD — read from secret_name by External Secrets.
-#   STREAMING_TLS_CA_CERT   — the public Amazon trust store covers the MSK
-#     broker certificates; distributing a bundle is a chart concern.
-#   STREAMING_ENABLED       — a product decision, not an infrastructure fact.
-#     Emitted as "true" only because a consumer reading this map has, by
-#     definition, provisioned the cluster.
+#   STREAMING_SASL_PASSWORD: read from secret_name by External Secrets.
+#   STREAMING_TLS_CA_CERT: the public Amazon trust store covers the MSK broker
+#     certificates.
+#
+# STREAMING_ENABLED is "true" because a consumer reading this map has provisioned the
+# cluster. Turning streaming on is still a product decision.
 ################################################################################
 
 output "helm_values" {
-  description = "Chart env vars this cluster fills in. READ THE HEADER FIRST: STREAMING_BROKERS does not exist in the midaz chart today and must be injected through ledger.extraEnvVars / crm.extraEnvVars. The value itself — the bootstrap list for the strongest enabled auth mode — is correct and tier-level."
+  description = "The switch and the bootstrap broker list for the strongest enabled auth mode. In the midaz chart they go in global.streaming (enabled, brokers), not in ledger.configmap, and they are not enough to connect: TLS and SASL are also needed. See the header."
   value = {
     STREAMING_ENABLED = "true"
     STREAMING_BROKERS = module.msk.endpoint

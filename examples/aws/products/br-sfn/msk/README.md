@@ -36,15 +36,13 @@ variable names live in the br-sfn application repository, not in the chart.
 
 > **CONFIRMAR no chart:** the streaming env var names read by the `spb` and `spi`
 > rails — the broker list, the TLS switch, the SASL mechanism/username keys.
-> Two shapes exist in the fleet and they are **not** compatible:
+> What sibling charts use:
 >
 > | Chart | Shape |
 > |---|---|
 > | br-sisbajud | `STREAMING_BROKERS`, `STREAMING_TLS_ENABLED`, `STREAMING_SASL_MECHANISM`, `STREAMING_SASL_USERNAME`, `STREAMING_SASL_PASSWORD` |
-> | midaz | `STREAMING_ENABLED` only — **no broker variable at all** |
 >
-> br-sfn may use either, both or neither. Ask the br-sfn service owners; do not
-> infer it from a sibling chart.
+> Ask the br-sfn service owners; do not infer it from a sibling chart.
 
 ### `helm_values` is empty, on purpose
 

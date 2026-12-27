@@ -22,11 +22,11 @@ locals {
   #
   #   retryWrites=false  DocumentDB does not implement retryable writes. Drivers
   #                      default them ON, so omitting this makes every write fail.
-  #   tls=true           mirrors the cluster `tls` parameter. Pair it with
-  #                      MONGO_*_TLS_CA_CERT in the chart (the global RDS CA
-  #                      bundle), which Terraform does not distribute. Safe now
-  #                      that MONGO_*_HOST is the raw *.docdb.amazonaws.com
-  #                      endpoint — the name the certificate actually covers.
+  #   tls=true           reflects local var.documentdb_tls, not cluster discovery or client trust.
+  #                      See ../README.md#documentdb-tls before enabling TLS or
+  #                      installing/upgrading against a TLS-enabled cluster:
+  #                      independent declared provisioning, stock MongoDB Jobs
+  #                      off, and verified CA/hostname for each client.
   #
   # CONFIRMAR no chart: whether the ledger joins MONGO_*_PARAMETERS onto the
   # connection string with a leading "?" or expects one already present. The value
@@ -96,7 +96,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the master password. This is the value an External Secrets Operator ExternalSecret references to populate MONGO_ONBOARDING_PASSWORD and MONGO_TRANSACTION_PASSWORD."
+  description = "Name of the Secrets Manager secret holding the administrator password for declared provisioning. Where permitted, the stock bootstrap Job uses it as MONGO_ROOT_PASSWORD; on TLS-enabled DocumentDB keep that Job off and use independent CA/hostname-verified provisioning (../README.md#documentdb-tls). Ledger MONGO_*_PASSWORD keys must match each effective application login. A release retaining its existing administrator login keeps this password for that connection, without the Job."
   value       = module.documentdb.secret_name
 }
 
@@ -125,12 +125,12 @@ output "kms_key_arn" {
 }
 
 output "master_username" {
-  description = "Master username configured on the cluster. It is the ADMIN identity, consumed by the chart's bootstrap Job as MONGO_ROOT_USER — not the user the workload authenticates as, which the Job creates. Read from the stack variable rather than from the module output, which is marked sensitive and would redact anything it is merged into."
+  description = "Administrator username for declared provisioning; the stock Job uses it as MONGO_ROOT_USER only where ../README.md#documentdb-tls permits. TLS provisioning is independent, with the stock Job off. Application logins come from effective runtime settings, not this output; retain existing administrator-backed ledger connections only under the guide's upgrade cautions. Console needs a distinct non-admin Console-only login. Read from the stack variable because the module output is marked sensitive."
   value       = var.master_username
 }
 
 output "tls_enabled" {
-  description = "Whether the cluster `tls` parameter is enabled. It no longer changes which host helm_values emits — that is always the raw endpoint — only whether MONGO_*_PARAMETERS carries tls=true."
+  description = "Whether local var.documentdb_tls is enabled; not shared-cluster TLS discovery. Within helm_values, this input only controls tls=true in MONGO_*_PARAMETERS; the host always uses the raw endpoint. In shared mode, verify actual cluster TLS and match this input and every client's CA/hostname prerequisites before connecting."
   value       = var.documentdb_tls == "enabled"
 }
 
@@ -138,8 +138,7 @@ output "tls_enabled" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT, and this is the output where that matters most: the
 # suffixed and unsuffixed Mongo keys differ only by prefix and go to two DIFFERENT
@@ -161,22 +160,15 @@ output "tls_enabled" {
 #     DocumentDB creates a database lazily on first write, so Terraform never
 #     creates them and must not claim to know them.
 #
-# NO *_USER KEY IS EMITTED, and that is deliberate. The username above is the
-# MASTER, and the workload does not authenticate as the master: the chart ships
-# bootstrap Jobs (templates/bootstrap-postgres.yaml, bootstrap-mongodb.yaml,
-# bootstrap-rabbitmq.yaml) that connect as the master, create a scoped user, and
-# exit. The chart's own defaults for these keys are those scoped users — "midaz"
-# for postgres and mongo, "transaction" for rabbitmq — so emitting the master here
-# overrode a correct default with an identity whose password the release does not
-# have. The master travels instead as the admin credential of the bootstrap Job,
-# via `secret_name` below.
+# No *_USER key is emitted: the master is for declared provisioning. Keep each
+# effective runtime login and matching password under ../README.md#users-created-by-the-chart;
+# on TLS-enabled clusters, ../README.md#documentdb-tls requires independent provisioning with the stock Job off.
 #
 # NOT emitted here either, on purpose:
-#   MONGO_*_PASSWORD — the application's password, chosen by whoever runs the
-#     bootstrap Job. It is not in state and not in this secret, which holds the
-#     master.
-#   MONGO_*_TLS_CA_CERT — the global RDS CA bundle, distributed with the chart or
-#     mounted from a ConfigMap, not produced by Terraform.
+#   MONGO_*_PASSWORD: each application's effective password is maintained through
+#     declared provisioning, separately from the master secret except where the upgrade guide retains it.
+#   MONGO_*_TLS_CA_CERT — client-specific CA trust, not produced by Terraform;
+#     see ../README.md#documentdb-tls for CRM's regional bundle and ledger trust.
 #
 # CRM (crm.enabled, false by default) reads the UNSUFFIXED MONGO_HOST / MONGO_PORT
 # / MONGO_USER / MONGO_URI instead — see templates/crm/configmap.yaml. They are

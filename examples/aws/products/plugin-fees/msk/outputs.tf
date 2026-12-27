@@ -173,9 +173,8 @@ output "log_group_arn" {
 # keys, and that is the complete set.
 #
 ################################################################################
-# THE SAME GAP AS midaz: STREAMING_BROKERS DOES NOT EXIST IN THIS CHART.
+# STREAMING_BROKERS DOES NOT EXIST IN THIS CHART.
 #
-# This was checked independently rather than assumed from the midaz finding.
 # grep for STREAMING across plugin-fees-helm 7.3.0 returns exactly thirteen
 # hits — the eight ConfigMap keys, the two Secret keys and three values.yaml
 # entries — and grep -i for "broker" and for "kafka" returns ZERO. The chart can

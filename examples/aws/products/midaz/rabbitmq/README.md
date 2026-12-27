@@ -92,10 +92,9 @@ module already carries `check "ingress_is_reachable"` for it.
 
 Ingress is scoped to two ports: AMQPS (5671) and, while
 `enable_console_ingress` is true, the management console (443). Turning the
-console off does not just hide the web UI — the ledger's
-`RABBITMQ_HEALTH_CHECK_URL` targets the management HTTP API on that port, so it
-breaks the chart's broker health check too. The exposure is bounded by the
-ingress allow list, not by the port list; leave it on.
+console off also blocks the management API used to provision users and queues,
+whether independently or through the chart Job. Keep the port open only to the
+approved ingress sources.
 
 ## `RABBITMQ_HOST` is the raw broker host
 
@@ -117,8 +116,8 @@ full `amqps://host:5671` URI for clients that want a single connection string.
 
 ## The two port variables are named backwards
 
-Not a typo in `outputs.tf`. This is the chart's own convention, and the ledger's
-init container reads them this way:
+Not a typo in `outputs.tf`. This is the chart's own convention. Chart 11.11.1
+reads `RABBITMQ_PORT_AMQP` only for ledger images below 4.5.0-beta.94:
 
 | Chart variable | What it actually holds | Value here |
 |---|---|---|
@@ -134,9 +133,7 @@ Neither is a URI.
 
 - `RABBITMQ_URI = "amqps"` is **mandatory**. The chart default is `"amqp"`, which
   cannot connect to AmazonMQ at all.
-- `RABBITMQ_PROTOCOL = "https"` drives `RABBITMQ_HEALTH_CHECK_URL`. The chart's
-  `https` branch deliberately omits the port (`printf "%s://%s"`), which is
-  correct for 443.
+- `RABBITMQ_PROTOCOL = "https"` is ignored by the chart version this guide installs.
 
 ## Instance types
 
@@ -217,15 +214,9 @@ apply attaches the module configuration and reboots the broker when
 
 ## Users and passwords
 
-The module creates **one** broker user (`mq_admin_user`). The chart wants two —
-`RABBITMQ_DEFAULT_USER` (producer) and `RABBITMQ_CONSUMER_USER` (consumer). A
-separate consumer user is created on the broker itself, outside Terraform; until
-then the admin user serves both roles, and only `RABBITMQ_DEFAULT_USER` is
-emitted.
-
-`RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` are marked `required` by the
-chart and **fail the install when empty**. Wire them from `secret_name` through
-External Secrets before the first release.
+The module creates one administrator (`mq_admin_user`). Provision the two ledger
+users and queues independently over verified TLS or through the permitted chart Job.
+Replace legacy defaults before use. See [`../README.md`](../README.md#rabbitmq--ledgerconfigmap).
 
 `RABBITMQ_VHOST` is not emitted. AmazonMQ creates the default `/` vhost, but
 which vhost the ledger should use is a chart decision, and the chart default is

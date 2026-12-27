@@ -137,19 +137,20 @@ output "admin_username" {
 ################################################################################
 # Helm handoff
 #
-# SCOPE WARNING. These are the env var names of the midaz chart, verified
-# against chart 8.7.0 (appVersion 3.8.0), templates/ledger/configmap.yaml. This
+# SCOPE WARNING. These are the env var names of the midaz chart: see
+# its templates/ledger/configmap.yaml. This
 # tier is consumed by ANY product, and products/midaz/README.md is explicit that
 # other Lerian charts must not be assumed to use the same names — the inverted
 # RABBITMQ_PORT_* pair below is a midaz-chart convention, not a Lerian-wide one.
 # The FACTS — host, AMQPS port, console port, admin user — are tier-level and
 # identical for every consumer.
 #
-# THE TWO PORT VARIABLES ARE NAMED BACKWARDS IN THE CHART. Not a typo below —
-# the ledger init container reads them that way:
+# THE TWO PORT VARIABLES ARE NAMED BACKWARDS IN THE CHART. Not a typo below:
 #
 #   RABBITMQ_PORT_HOST  ->  the AMQP(S) port      (5672 upstream, 5671 here)
 #   RABBITMQ_PORT_AMQP  ->  the management HTTP port (15672 upstream, 443 here)
+#
+# Chart 11.11.1 reads RABBITMQ_PORT_AMQP only for ledger images below 4.5.0-beta.94.
 #
 # RABBITMQ_URI and RABBITMQ_PROTOCOL are SCHEMES, not URIs:
 #   RABBITMQ_URI      "amqps" — AmazonMQ publishes no plaintext AMQP listener, so
@@ -157,9 +158,9 @@ output "admin_username" {
 #   RABBITMQ_PROTOCOL "https" — the management API is HTTPS on 443.
 #
 # NOT emitted here, on purpose:
-#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS — read from secret_name by
-#     External Secrets. The chart marks both `required` and fails the install
-#     when they are empty.
+#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS: chosen by the operator for the
+#     two midaz users. secret_name holds the administrator's password, which is for
+#     the chart's bootstrap Job: see products/midaz/README.md.
 #   RABBITMQ_VHOST — AmazonMQ creates the default "/" vhost. Which vhost a
 #     product uses is a chart decision, and on a SHARED broker giving each
 #     product its own vhost is the sane isolation boundary — created on the

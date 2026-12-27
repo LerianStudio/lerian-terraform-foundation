@@ -199,7 +199,8 @@ an EKS tag rollout as necessarily free of node replacement.
 
 ### Offline propagation tests
 
-With Terraform >= 1.7, initialize providers/modules without a backend and run:
+With Terraform 1.16.3 or later, which the DocumentDB stacks require, initialize
+providers/modules without a backend and run:
 
 ```bash
 export TF_PLUGIN_CACHE_DIR="$(mktemp -d)" # one copy of each provider for all directories

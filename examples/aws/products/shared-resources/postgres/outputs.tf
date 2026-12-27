@@ -130,8 +130,8 @@ output "subnet_group_name" {
 ################################################################################
 # Helm handoff
 #
-# SCOPE WARNING. These are the env var names of the midaz chart, verified
-# against chart 8.7.0 (appVersion 3.8.0), templates/ledger/configmap.yaml. This
+# SCOPE WARNING. These are the env var names of the midaz chart: see
+# its templates/ledger/configmap.yaml. This
 # tier is consumed by ANY product, and products/midaz/README.md is explicit that
 # other Lerian charts must not be assumed to use the same names. The FACTS below
 # — host, port, user — are tier-level and identical for every consumer; only the
@@ -142,7 +142,9 @@ output "subnet_group_name" {
 #   DB_*_NAME     — RDS creates one initial database (var.database_name); each
 #     product's logical database or schema is created outside Terraform, so this
 #     stack does not know the names and must not guess them.
-#   DB_*_PASSWORD — read from secret_name by External Secrets, never an output.
+#   DB_*_PASSWORD: never an output. secret_name holds the master password, which in
+#     midaz is for the chart's bootstrap Job, and for the ledger of a release that
+#     keeps the administrator login: see products/midaz/README.md.
 #   DB_*_SSLMODE  — a client policy decision, not an infrastructure fact.
 ################################################################################
 

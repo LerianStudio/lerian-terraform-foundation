@@ -33,7 +33,7 @@ examples/aws/products/shared-resources/
 | **Shared blast radius** | One failover, one storage-full, one bad parameter change, one accidental `terraform destroy` takes **all** consuming products down together. Deletion protection is on in stg and prd for exactly this reason. |
 | **One upgrade for everyone** | An engine version bump, a TLS enforcement switch, a topology change: every consumer is migrated on the same day or none is. Several settings in this tier are therefore all-or-nothing — see the table further down. |
 | **Coordination the tooling cannot enforce** | Who owns which PostgreSQL schema, which Valkey logical database, which Kafka topic, which RabbitMQ vhost. Terraform creates none of those; they are conventions between teams. |
-| **A shared credential** | Each datastore has ONE master user. Per-product users are created on the datastore itself, outside Terraform. |
+| **A shared credential** | Each datastore has ONE master user. Per-product users are created on the datastore itself, outside Terraform, except on MSK: there the module owns the list of users, and the next apply removes any other. |
 
 And what you get: **the second, third and fourth product not each paying for
 their own instance.** One product on a dedicated `db.t4g.micro` costs exactly
@@ -361,15 +361,12 @@ created by `examples/aws/bootstrap`. `backend.tf` is deliberately empty and
 
 Nothing is read with `terraform_remote_state`. A product resolves the shared
 tier by **resource name** and by **Secrets Manager name**, which is what
-`mode = "shared"` does inside each module. A product that shares PostgreSQL and
-Valkey but wants its own DocumentDB sets, in three separate root stacks:
+`mode = "shared"` does inside each module. A product that shares PostgreSQL but
+wants its own DocumentDB sets, in two separate root stacks:
 
 ```hcl
 # products/midaz/postgres/envs/dev.tfvars
 mode = "shared"       # resolves shared-dev-postgres + shared-dev-postgres/password
-
-# products/midaz/valkey/envs/dev.tfvars
-mode = "shared"       # resolves shared-dev-valkey + shared-dev-valkey/auth-token
 
 # products/midaz/documentdb/envs/dev.tfvars
 mode = "dedicated"    # creates midaz-dev-docdb, its own cluster
@@ -391,7 +388,7 @@ lookup is by that exact name, so echoing it back is what lets a caller assert
 **which** instance was resolved.
 
 Each of these five roots also exports a `helm_values` map. **It carries the
-midaz chart's variable names**, verified against chart 8.7.0 — the *facts*
+midaz chart's variable names** — the *facts*
 (host, port, user) are tier-level and identical for every consumer, but the
 names are not Lerian-wide. `REDIS_HOST` carrying `"host:port"` and the inverted
 `RABBITMQ_PORT_*` pair are midaz-chart conventions. A product on a different
@@ -465,7 +462,7 @@ likely to be changed without realising who else is affected:
 
 | Setting | Root | Ships as | Flipping it |
 | --- | --- | --- | --- |
-| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | requires **every** consuming chart to mount the global RDS CA bundle into `MONGO_*_TLS_CA_CERT` on the same day. Not a hostname problem any more — the raw endpoint is what the certificate covers. |
+| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | Rehearse provisioning and all clients on a separate TLS-enabled cluster. Verify the CA and hostname against its raw writer endpoint. For Midaz follow [DocumentDB TLS](../midaz/README.md#documentdb-tls) instead of the global bundle instructions in `documentdb/`. Pause all consumers. Apply the setting, then reboot every instance to activate it. Switch all clients together. Verify every connection before resuming. |
 | `auth_token_enabled` | `valkey/` | `false` everywhere | locks out every consumer that has no Valkey AUTH client configuration, at the same instant. The token exists in Secrets Manager regardless. |
 | `transit_encryption_mode` | `valkey/` | `"preferred"` everywhere | `"required"` rejects every plaintext consumer at once. |
 | `broker_deployment_mode` | `rabbitmq/` | `SINGLE_INSTANCE` in dev, `CLUSTER_MULTI_AZ` in stg/prd | renames the broker, so every shared consumer's plan fails until it updates `shared_broker_name`. Loud, not silent — and the suffix is what makes a side-by-side migration possible. |

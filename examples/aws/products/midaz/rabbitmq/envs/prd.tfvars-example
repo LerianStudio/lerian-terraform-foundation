@@ -42,8 +42,8 @@ allowed_cidr_blocks        = []
 # Ports
 #
 # enable_console_ingress opens 443 to the same sources as AMQPS. Narrowing it to
-# false hides the management console AND breaks the ledger's
-# RABBITMQ_HEALTH_CHECK_URL, which targets the management HTTP API — so it stays
+# false hides the management console AND breaks the chart's
+# bootstrap Job, which calls the management HTTP API. It stays
 # true, and the exposure is bounded by the ingress allow list above, not by the
 # port list.
 ################################################################################

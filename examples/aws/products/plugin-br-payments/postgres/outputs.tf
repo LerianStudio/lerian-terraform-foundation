@@ -107,7 +107,7 @@ output "identifier" {
 ################################################################################
 
 output "database_name" {
-  description = "Name of the initial database RDS created, emitted as the chart's POSTGRES_DB. plugin-br-payments runs a single logical database, so unlike midaz this value is a fact Terraform owns rather than something the application migration invents."
+  description = "Name of the initial database RDS created, emitted as the chart's POSTGRES_DB. plugin-br-payments runs a single logical database, so unlike midaz this value is a fact Terraform owns rather than something a chart Job creates."
   value       = module.postgres.database_name
 }
 

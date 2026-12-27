@@ -4,8 +4,16 @@ Account balances, cache and distributed locks for the midaz ledger. Root stack
 over [`_modules/valkey-elasticache`](../../../_modules/valkey-elasticache).
 
 One root, one datastore, one state file. See [`../README.md`](../README.md) for
-the product-level picture: deploy order, the shared-vs-dedicated model, and the
-full Helm mapping.
+the product-level picture: deploy order and the shared-vs-dedicated model.
+
+> **Not for a new installation.** A new Midaz
+> [keeps the Valkey of its chart](../README.md#valkey-keep-the-one-in-the-chart).
+>
+> **Already on this stack?** It keeps working: leave `valkey.enabled: false`,
+> `valkey.external: true` and `REDIS_HOST` in the values of the release. Do not point
+> the ledger at the chart's Valkey: that one starts empty, and open fee debts and
+> idempotency keys exist only here. No guide covers this move yet: contact Lerian
+> support.
 
 | | |
 |---|---|
@@ -69,7 +77,8 @@ nothing; `products/shared-resources/valkey` fixes the same policy.
 
 Eviction is one half of what the default Midaz engine requires. The other is
 `appendfsync always`, which ElastiCache without cluster mode does not offer: a
-node failure can lose the last confirmed writes.
+node failure can lose the last confirmed writes, and a group of one node, as in
+`dev`, loses everything.
 
 ## Ingress
 

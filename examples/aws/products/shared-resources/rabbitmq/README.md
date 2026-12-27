@@ -159,8 +159,8 @@ broker reboot.
 ## Ingress
 
 Scoped to **AMQPS (5671)** plus the **management console (443)**, which
-`enable_console_ingress` opens by default: the midaz ledger's
-`RABBITMQ_HEALTH_CHECK_URL` targets the management HTTP API on that port. The
+`enable_console_ingress` opens by default: the midaz chart's
+bootstrap Job calls the management HTTP API on that port. The
 pre-v2 module used `ip_protocol = "-1"` — every protocol, every port — and this
 is the explicit, switchable replacement.
 

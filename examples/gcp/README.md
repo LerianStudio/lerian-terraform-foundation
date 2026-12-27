@@ -46,22 +46,36 @@ failure Google may promote a replica that missed confirmed writes. Without a
 replica, a node failure stops the ledger for minutes, and Google documents a data
 flush if the zone has an outage. Neither setting removes every loss.
 
-**Existing instance:** do not set `durable_writes` on it. The API changes one field
-per request and this provider version sends both, so the apply fails with `exactly 1
-update_mask field must be specified`. Before any apply of this stack, run `terraform
-plan` in `valkey/` with `-var-file=midaz.tfvars` and stop if the instance `must be
-replaced`: that deletes the balances, idempotency keys and fee debts that are only
-there. Stop too if the plan changes `engine_configs` or `persistence_config`: it
-undoes a setting made by hand. Do not run `deploy-legacy.sh`, which hides the plan.
+**Existing instance:** it still evicts keys when it is full, and a transaction resent
+after its idempotency key is gone can post twice. The API changes one field per request
+and this provider version sends both, so an apply that turns `durable_writes` on, or
+off again, fails with `exactly 1 update_mask field must be specified`. Make the two
+changes by hand first:
 
-An existing instance still evicts keys when it is full, and a transaction resent
-after its idempotency key is gone can post twice. To turn eviction off without a
-restart, check the memory usage first, because a full instance then refuses writes:
+1. Check the memory usage: with eviction off, a full instance refuses writes. If it is
+   near its limit, change its node type first and set the same `node_type` in
+   `midaz.tfvars`.
+2. Turn eviction off, without a restart:
 
-```bash
-gcloud memorystore instances update <instance> --project=<project> \
-  --location=<region> --update-engine-configs=maxmemory-policy=noeviction
-```
+   ```bash
+   gcloud memorystore instances update <instance> --project=<project> \
+     --location=<region> --update-engine-configs=maxmemory-policy=noeviction
+   ```
+
+3. Turn AOF on. Google may need maintenance on the instance, so do it in a window:
+
+   ```bash
+   gcloud memorystore instances update <instance> --project=<project> \
+     --location=<region> --persistence-config-mode=aof --aof-config-append-fsync=always
+   ```
+
+4. Set `durable_writes = true` and keep it.
+
+Before any apply of this stack, run `terraform plan -var-file=midaz.tfvars` in `valkey/`.
+Stop if the instance `must be replaced`, which deletes the balances, idempotency keys and
+fee debts that are only there, or if the plan changes `engine_configs` or
+`persistence_config`, which undoes steps 2 and 3. Do not run `deploy-legacy.sh`, which
+hides the plan.
 
 **Important Notes:**
 - Midaz currently does not support Valkey in cluster mode - use `CLUSTER_DISABLED` mode

@@ -86,7 +86,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the master credentials. This is the value an External Secrets Operator ExternalSecret references to populate DB_ONBOARDING_PASSWORD and DB_TRANSACTION_PASSWORD."
+  description = "Name of the Secrets Manager secret holding the master credentials, as JSON. External Secrets uses it for DB_USER_ADMIN and DB_ADMIN_PASSWORD of the bootstrap Job. DB_ONBOARDING_PASSWORD and DB_TRANSACTION_PASSWORD use the Job-created user's password on a new installation; a release retaining the administrator login instead uses this master password for the ledger too, without the Job."
   value       = module.postgres.secret_name
 }
 
@@ -100,7 +100,7 @@ output "identifier" {
 ################################################################################
 
 output "database_name" {
-  description = "Name of the INITIAL database RDS created. midaz runs two logical databases on the instance (onboarding and transaction); RDS creates one at provisioning time, so the second is created by the application migration and neither DB_ONBOARDING_NAME nor DB_TRANSACTION_NAME is emitted from here."
+  description = "Name of the INITIAL database RDS created. midaz does not use it: the chart's bootstrap Job creates its two logical databases, onboarding and transaction, so neither DB_ONBOARDING_NAME nor DB_TRANSACTION_NAME is emitted from here."
   value       = module.postgres.database_name
 }
 
@@ -128,8 +128,7 @@ output "subnet_group_name" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT. The chart declares
 # lerian.studio/chart-type: multi-component and gives each component its own
@@ -142,9 +141,8 @@ output "subnet_group_name" {
 #
 # NOT emitted here, on purpose:
 #   DB_ONBOARDING_NAME / DB_TRANSACTION_NAME — the chart defaults are
-#     "onboarding" and "transaction"; RDS creates a single initial database and
-#     the second is created by the application migration, so Terraform does not
-#     know these and must not guess them.
+#     "onboarding" and "transaction", and the bootstrap Job below creates both
+#     databases, so Terraform does not know these and must not guess them.
 #
 # NO *_USER KEY IS EMITTED, and that is deliberate. The username above is the
 # MASTER, and the workload does not authenticate as the master: the chart ships

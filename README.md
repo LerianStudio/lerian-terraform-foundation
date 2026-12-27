@@ -25,7 +25,7 @@ information](#important-information) before deploying anything to production.
 | `lender` | true | false | false | PostgreSQL, Valkey, S3, IAM role for Secrets Manager access |
 | `lerian-platform` | true | false | false | Public hosted zone with wildcard ACM certificate, IAM role for External Secrets Operator |
 | `matcher` | true | false | false | PostgreSQL, Valkey, RabbitMQ |
-| `midaz` | true | false | false | PostgreSQL, DocumentDB, Valkey, RabbitMQ |
+| `midaz` | true | false | false | PostgreSQL, DocumentDB, RabbitMQ, and Valkey for installations that already use it |
 | `notifications` | true | false | false | PostgreSQL, Valkey, RabbitMQ |
 | `plugin-access-manager` | true | false | false | PostgreSQL, Valkey |
 | `plugin-bc-correios` | true | false | false | PostgreSQL, Valkey, RabbitMQ, S3 |
@@ -264,9 +264,10 @@ terraform apply -var-file=envs/dev.tfvars
 ```
 
 Repeat both blocks in every directory of the product. Replace `postgres` with the
-directory name in both `cd` lines and in the state key. For midaz the directories are
-`postgres`, `documentdb`, `valkey` and `rabbitmq`, in any order. A key that names another
-stack's state makes the plan destroy that stack's resources.
+directory name in both `cd` lines and in the state key. For a new midaz the directories
+are `postgres`, `documentdb` and `rabbitmq`, in any order: it
+[keeps the Valkey of its chart](examples/aws/products/midaz/README.md#valkey-keep-the-one-in-the-chart).
+A key that names another stack's state makes the plan destroy that stack's resources.
 
 ## 7. Hand off to Helm
 
@@ -344,8 +345,9 @@ that was created again fails with `DBClusterSnapshotAlreadyExistsFault` until yo
 first snapshot under another name, wait until the copy is `available`, and delete the
 original.
 
-An environment destroyed with an earlier version of these templates has its key pending
-deletion. Until the waiting period ends, recover it with:
+An environment destroyed, or a DocumentDB stack switched to `mode = "shared"`, with a
+version of these templates before 3.0.0 has its key pending deletion. Until the waiting
+period ends, recover it with:
 
 ```bash
 aws kms cancel-key-deletion --key-id <key-arn>
@@ -443,7 +445,8 @@ Read this before a production deployment.
   driver, not a StorageClass, and the `gp2` class EKS ships is not marked default. A PVC
   without an explicit `storageClassName` stays `Pending`. Create a default `gp3` class
   with `volumeBindingMode: WaitForFirstConsumer` before installing anything that needs a
-  volume. `Immediate` binds the volume to an AZ before the scheduler picks a node.
+  volume, the Valkey of the midaz chart included. `Immediate` binds the volume to an AZ
+  before the scheduler picks a node.
 
 - **EBS cannot serve `ReadWriteMany`.** That needs the `aws-efs-csi-driver` add-on,
   which these templates do not install.

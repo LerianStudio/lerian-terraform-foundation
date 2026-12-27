@@ -158,8 +158,8 @@ module "rabbitmq" {
   allow_vpc_cidr_ingress     = var.allow_vpc_cidr_ingress
 
   # Ingress is scoped to AMQPS (5671) plus the management console (443). The
-  # console is opened by default: the midaz ledger's RABBITMQ_HEALTH_CHECK_URL
-  # targets the management HTTP API on that port.
+  # console is opened by default: the midaz chart's bootstrap Job calls the
+  # management HTTP API on that port.
   port                   = var.port
   console_port           = var.console_port
   enable_console_ingress = var.enable_console_ingress

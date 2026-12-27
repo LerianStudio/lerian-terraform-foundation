@@ -53,7 +53,7 @@ allowed_cidr_blocks        = []
 # "Cannot find version 16.3 for postgres".
 #
 # database_name is the INITIAL database only. midaz needs two logical databases,
-# onboarding and transaction; the application migration creates the second one.
+# onboarding and transaction: a Job of the midaz chart creates both.
 ################################################################################
 
 engine_version       = "16"
@@ -61,6 +61,12 @@ family               = "postgres16"
 major_engine_version = "16"
 database_name        = "midaz"
 username             = "postgres"
+
+# Midaz needs 512: see max_locks_per_transaction in products/midaz/README.md. An instance
+# that already runs takes it after a reboot, the replica first.
+parameters = [
+  { name = "max_locks_per_transaction", value = "512", apply_method = "pending-reboot" },
+]
 
 ################################################################################
 # Sizing — db.t4g.micro (~USD 15/month)

@@ -79,23 +79,25 @@ A shared Kafka cluster is **one topic namespace**, one set of ACLs and one
 retention budget. `auto_create_topics_enable` stays `false` so a collision is
 impossible to create by accident: the Lerian charts create their topics
 explicitly from an ArgoCD PreSync `rpk` job, versioned with the service that
-owns them. Per-product SCRAM users and ACLs are created against the cluster
-itself, outside Terraform — the module creates one user.
+owns them. Midaz creates its own two at boot. Every product connects as the one SCRAM
+user the module creates. This stack owns the cluster's complete SCRAM secret association:
+the next apply disassociates every other user secret, including ones associated by Tenant
+Manager. On MSK, Tenant Manager creates users through Secrets Manager and the MSK control
+API, not the Kafka protocol; the role in `products/tenant-manager/secrets` does not grant
+MSK control-plane actions. Do not use this association-owning stack for a
+cluster whose user secrets Tenant Manager manages. A shared consumer creates no user or
+association; this shared-tier stack remains their owner.
+
+A dedicated cluster separates a product's users and topics, but Streaming Hub can deliver
+only events on its own cluster. A product whose events the hub delivers must use that
+same cluster; moving only the product leaves its events outside the shared hub's reach.
 
 ---
 
-## Open item: `STREAMING_BROKERS` does not exist in the chart
+## Broker list
 
-Unlike the other four datastores in this tier, **there is currently no chart
-variable that carries a Kafka broker address.** The midaz chart (8.7.0,
-appVersion 3.8.0) defines exactly three streaming variables:
-`STREAMING_ENABLED`, `STREAMING_SASL_PASSWORD` and `STREAMING_TLS_CA_CERT`.
-
-Until the chart grows one, the bootstrap list has to be injected through
-`ledger.extraEnvVars` / `crm.extraEnvVars`. The `helm_values` output emits
-`STREAMING_BROKERS` anyway, under the name the module README already uses, so
-that the day the chart adds it the wiring is a rename rather than a discovery
-exercise.
+For Midaz, the brokers alone are not enough: set TLS and SASL too, as in
+[the midaz page](../../midaz/README.md#streaming--msk-is-deliberately-absent).
 
 ---
 

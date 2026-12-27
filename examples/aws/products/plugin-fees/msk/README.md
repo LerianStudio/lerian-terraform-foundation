@@ -110,7 +110,7 @@ Emitted into `.Values.fees.configmap`:
 
 ### `STREAMING_BROKERS` does not exist in this chart
 
-Checked independently, not assumed from the identical midaz finding. Grep for
+Grep for
 `STREAMING` returns thirteen hits; grep for `broker` and for `kafka` returns
 **zero**. The chart can enable streaming and configure its TLS and SASL, and has
 nowhere to put a broker address.

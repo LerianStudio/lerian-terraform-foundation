@@ -73,7 +73,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the admin password; it carries no topology suffix. This is the value an External Secrets Operator ExternalSecret references to populate RABBITMQ_DEFAULT_PASS and RABBITMQ_CONSUMER_PASS."
+  description = "Name of the Secrets Manager secret holding the admin password; it carries no topology suffix. An External Secrets Operator ExternalSecret references it to populate RABBITMQ_ADMIN_PASS, the login of the chart's bootstrap Job. It is not the ledger's password: RABBITMQ_DEFAULT_PASS and RABBITMQ_CONSUMER_PASS belong to the users that Job creates."
   value       = module.rabbitmq.secret_name
 }
 
@@ -135,8 +135,7 @@ output "admin_username" {
 # Helm handoff
 #
 # The exact env var names the midaz chart reads, so wiring the release is a copy,
-# not a translation. Verified against chart 8.7.0 (appVersion 3.8.0),
-# templates/ledger/configmap.yaml.
+# not a translation. See the chart's templates/ledger/configmap.yaml.
 #
 # KEYED BY CHART COMPONENT: the chart gives each component its own ConfigMap, so the
 # destination is part of this output. Everything here lands on the LEDGER deployment
@@ -144,24 +143,22 @@ output "admin_username" {
 # entry rather than an empty one.
 #
 # THE TWO PORT VARIABLES ARE NAMED BACKWARDS IN THE CHART. This is not a typo
-# below — it is the chart's own convention, and the ledger init container reads
-# them that way:
+# below — it is the chart's own convention:
 #
 #   RABBITMQ_PORT_HOST  ->  the AMQP(S) port      (5672 upstream, 5671 here)
 #   RABBITMQ_PORT_AMQP  ->  the management HTTP port (15672 upstream, 443 here)
 #
+# Chart 11.11.1 reads RABBITMQ_PORT_AMQP only for ledger images below 4.5.0-beta.94.
+#
 # RABBITMQ_URI and RABBITMQ_PROTOCOL are SCHEMES, not URIs:
 #   RABBITMQ_URI      "amqps" — AmazonMQ publishes no plaintext AMQP listener, so
 #                     the chart default "amqp" cannot connect at all.
-#   RABBITMQ_PROTOCOL "https" — the management API is HTTPS on 443. The chart
-#                     builds RABBITMQ_HEALTH_CHECK_URL from this, and its https
-#                     branch deliberately omits the port (printf "%s://%s"),
-#                     which is correct for 443.
+#   RABBITMQ_PROTOCOL "https": the management API is HTTPS on 443. Chart 11.11.1
+#                     reads it only for ledger images below 4.5.0-beta.94.
 #
 # NOT emitted here, on purpose:
-#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS — read from secret_name by
-#     External Secrets. The chart marks both `required` and fails the install when
-#     they are empty, so they must be wired before the first release.
+#   RABBITMQ_DEFAULT_PASS / RABBITMQ_CONSUMER_PASS: chosen by the operator for the
+#     two users below. secret_name holds the administrator's password, not these.
 #   RABBITMQ_VHOST — AmazonMQ creates the default "/" vhost, but which vhost the
 #     ledger should use is a chart decision, and the chart default is "".
 #   RABBITMQ_DEFAULT_USER / RABBITMQ_CONSUMER_USER — the module creates ONE broker

@@ -132,7 +132,7 @@ variable "console_port" {
 }
 
 variable "enable_console_ingress" {
-  description = "Also open console_port (443) to the resolved ingress sources, so the management console and the management HTTP API stay reachable from inside the VPC. True reproduces what the module's pre-v2 ip_protocol = \"-1\" rules allowed implicitly; false narrows the broker to AMQPS only. The midaz ledger's RABBITMQ_HEALTH_CHECK_URL targets that API, so turning this off breaks the chart's broker health check as well as the console."
+  description = "Also open console_port (443) to the resolved ingress sources, so the management console and the management HTTP API stay reachable from inside the VPC. True reproduces what the module's pre-v2 ip_protocol = \"-1\" rules allowed implicitly; false narrows the broker to AMQPS only. The midaz chart's bootstrap Job creates the RabbitMQ users through that API, so turning this off breaks that Job as well as the console."
   type        = bool
   default     = true
 }

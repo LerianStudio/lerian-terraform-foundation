@@ -43,7 +43,7 @@ allowed_cidr_blocks        = []
 #
 # 5671 (AMQPS) and 443 (management HTTPS) are what AmazonMQ actually serves;
 # there is no reason to change either. enable_console_ingress stays true because
-# the ledger's RABBITMQ_HEALTH_CHECK_URL targets the management API on 443.
+# the chart's bootstrap Job calls the management API on 443.
 ################################################################################
 
 port                   = 5671
