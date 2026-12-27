@@ -462,7 +462,7 @@ likely to be changed without realising who else is affected:
 
 | Setting | Root | Ships as | Flipping it |
 | --- | --- | --- | --- |
-| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | requires **every** consuming chart to mount the global RDS CA bundle into `MONGO_*_TLS_CA_CERT` on the same day. Not a hostname problem any more — the raw endpoint is what the certificate covers. |
+| `documentdb_tls` | `documentdb/` | `"disabled"` in dev, stg **and prd** | Coordinate every consumer's verified CA/hostname trust and provisioning before enabling TLS. The shared Midaz handoff follows [DocumentDB TLS](../midaz/README.md#documentdb-tls); other workloads need their own client-specific prerequisites. Keep the raw writer endpoint. |
 | `auth_token_enabled` | `valkey/` | `false` everywhere | locks out every consumer that has no Valkey AUTH client configuration, at the same instant. The token exists in Secrets Manager regardless. |
 | `transit_encryption_mode` | `valkey/` | `"preferred"` everywhere | `"required"` rejects every plaintext consumer at once. |
 | `broker_deployment_mode` | `rabbitmq/` | `SINGLE_INSTANCE` in dev, `CLUSTER_MULTI_AZ` in stg/prd | renames the broker, so every shared consumer's plan fails until it updates `shared_broker_name`. Loud, not silent — and the suffix is what makes a side-by-side migration possible. |

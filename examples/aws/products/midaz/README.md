@@ -82,12 +82,17 @@ brokers, TLS, SASL mechanism, username, password source/overrides, topics and co
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
 Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, inventory every
-publisher and consumer on shared or dedicated MSK. Before pausing, Hub users must check the target Hub's contract
-and, only when changing event selectors or their major pins, expanded subscription PATCH support; stop if unsupported. Raw Kafka-only migrations
-require no Hub. Pause all affected writes. Move topics `lerian.streaming.ledger_<resource>.<event>` to
+publisher and consumer on shared or dedicated MSK. Raw Kafka-only migrations require no Hub.
+For Hub users, before pausing verify the intended brokers, producer source, target Hub and required operations support
+ledger 4.8's contract. Changing subscription selectors or their major pins requires Hub 3.4.0 or later;
+3.3.0 exposes `eventKey` but lacks that expanded PATCH. Stop if unsupported; new events cannot be checked against ledger 3.8.
+Pause all affected writes, stop old publishers and drain their backlog through old consumers before retiring them.
+Raw Kafka consumers retain old subscriptions while publishers or backlog remain; mappings do not prove payload compatibility.
+Keep writes paused while installing the compatible Hub and upgrading ledger to 4.8 with all [Helm prerequisites](#helm-handoff).
+Coordinate the consumer cutover without a gap; do not assume dual read. Move `lerian.streaming.ledger_<resource>.<event>` to
 `lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to `studio.lerian.ledger.<resource>.<event>`,
-normalizing hyphens to underscores; old topics already use underscores. CRM events move to the same topic
-only for writes ledger handles. Here `<event>` means `created`, `updated` or `deleted` in the first two rows:
+normalizing hyphens to underscores. Old topics already use underscores. CRM events move only for writes ledger handles;
+`<event>` means `created`, `updated` or `deleted` in the first two rows:
 
 | CRM 3.8.4 topic | CRM 3.8.4 `ce-type` | Ledger 4.8 `ce-type` |
 |---|---|---|
@@ -95,22 +100,23 @@ only for writes ledger handles. Here `<event>` means `created`, `updated` or `de
 | `lerian.streaming.crm_alias.<event>` | `studio.lerian.alias.<event>` | `studio.lerian.ledger.instrument.<event>` |
 | `lerian.streaming.crm_alias.related_party_deleted` | `studio.lerian.alias.related-party-deleted` | `studio.lerian.ledger.instrument.related_party_deleted` |
 
-In both paths, stop old publishers and drain old contracts through old consumers before retiring them.
-Raw Kafka consumers retain old subscriptions while publishers or backlog remain; mappings do not imply
-payload compatibility. Verify new-contract delivery before resuming writes; do not assume dual read.
-Hub 1.3.0 consumes the old topic/header contract and rejects hyphenated event types, including the old
-related-party event. Hub 1.4.0 consumes application topics; both 1.4.0 and 1.7.0 PATCH only `schema_major`,
-not event selectors. Coordinate a compatible Hub migration during the pause without a consumer gap.
-Once the target catalog is ready, before switching producers or routing writes, confirm `GET /v1/catalog`
-lists every required exact `eventKey` and effective schema major; do not expect new keys in the old Hub.
-`GET /v1/subscriptions/:id`; PATCH that endpoint only for subscriptions whose explicit `event_types` filters
-or `event_majors` pins change, with their `ETag` as `If-Match` and an `X-Idempotency` key.
-Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`.
-Rename `alias.created`/`alias.updated`/`alias.deleted` to `instrument.created`/`instrument.updated`/
-`instrument.deleted` in `event_types`; include `instrument.related_party_deleted` in the catalog check.
-Move `event_majors` pins to renamed keys without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
-Preserve unrelated deliveries and origin restrictions; never expand to a wildcard. A wrong immutable
-`origin` requires a coordinated, verified replacement subscription. Stop if any key, major or operation is unsupported.
+Once ledger 4.8 is running, keep writes paused until Hub successfully refreshes that producer's manifest.
+For single-tenant Hub, declare the ledger base URL in `STREAMING_HUB_MANIFEST_SOURCES` and, if the manifest is protected,
+its manifest client credentials through declared provisioning. Do not use manual grants. Multi-tenant Hub discovers
+producers through tenant credentials; setting `STREAMING_HUB_MANIFEST_SOURCES` there prevents boot.
+The default refresh interval is 300 seconds; elapsed time alone is not proof of a successful refresh.
+Before routing or resuming writes, confirm `GET /v1/catalog` lists each required exact `eventKey` and effective schema major.
+Apply underscore spelling to `event_types` selectors and `event_majors` keys as well as `ce-type`:
+`operation_route.created`, `operation_route.updated`, `operation_route.deleted`,
+`transaction_route.created`, `transaction_route.updated`, `transaction_route.deleted`.
+Rename `alias.created`, `alias.updated`, `alias.deleted` to `instrument.created`, `instrument.updated`,
+`instrument.deleted`; also verify `instrument.related_party_deleted`. Enumerate actual keys, never wildcard expansion.
+`GET /v1/subscriptions/:id`; PATCH only subscriptions whose explicit filters or pins change,
+with their `ETag` as `If-Match` and an `X-Idempotency` key. Preserve `schema_major`: GET omits it when unset,
+so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries;
+PATCH replaces supplied lists/maps. Preserve unrelated deliveries and origin restrictions; never expand to a wildcard.
+A wrong immutable `origin` requires a coordinated, verified replacement subscription. Confirm new-contract delivery
+before resuming writes. Stop if any required key, major or operation is unsupported.
 With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
 `ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
 require proven per-tenant publishing with `STREAMING_TENANT_KAFKA=true` and a consumer on the same
@@ -350,7 +356,7 @@ Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`)
 minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
-Before any Helm upgrade with streaming enabled, migrate the intended brokers and security settings to `global.streaming` [as above](#streaming--msk-is-deliberately-absent) before removing old overrides; keep disabled streaming disabled. Then remove pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`, `ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
+Before any Helm upgrade with streaming enabled, migrate brokers and security settings to `global.streaming` [as above](#streaming--msk-is-deliberately-absent) before removing old overrides; for the 3.8-to-4.8 cutover keep writes paused through the producer upgrade, manifest refresh, catalog/subscription checks and delivery verification. Keep disabled streaming disabled. Remove pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`, `ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
 
 The defaults below describe a new installation with onboarding, transaction, CRM and native
 fees on one DocumentDB cluster using `midaz`. On upgrade, retain each module's database,
@@ -467,29 +473,24 @@ For AmazonMQ set `connection.protocol: https`, `connection.port: "443"` for mana
 | `externalMongoDefinitions` | `mongoAdminLogin`: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | `midazCredentials`: `MONGO_APP_USER` (`midaz` on a new installation), `MONGO_APP_PASSWORD` |
 | `externalRabbitmqDefinitions` | `rabbitmqAdminLogin`: `RABBITMQ_ADMIN_USER`, `RABBITMQ_ADMIN_PASS` | `appCredentials`: `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_CONSUMER_PASS` |
 
-With no Console collision, skip only credential separation. On TLS-enabled clusters, both stock
-MongoDB Jobs stay off regardless of collisions; every client must meet [DocumentDB TLS](#documentdb-tls).
-
-- Before any change, check two collisions on the ledger's DocumentDB cluster: Console's runtime
-  shares the ledger login (default `midaz`), even with its Job off; or an enabled Console Job
-  targets the ledger user, even with a distinct runtime login. Prevent that Job touching the ledger user.
-  With a distinct working runtime login, keep its user and password; disable a colliding Job
-  and retain declared provisioning only where the TLS prerequisites permit it.
-  Otherwise provision a new, unused Console-only login with complete roles for its existing
-  `configmap.MONGODB_DB_NAME`, keeping the cluster, port, database and required connection parameters.
-  For TLS, use independent declared provisioning and configure Console runtime trust separately.
-  Without TLS, the stock-Job path uses `global.externalMongoDefinitions.connection.host` and `.port`
-  for that cluster, with `global.externalMongoDefinitions.tls: false`. Under `global.externalMongoDefinitions`, set
+The product-console release is separate from Midaz. Skip separation only for a distinct, non-admin Console-only login;
+on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet [DocumentDB TLS](#documentdb-tls).
+- Before any change, check whether Console's runtime shares the ledger login (default `midaz`), uses the
+  DocumentDB administrator, or its enabled Job targets the ledger user. The Console Terraform output uses the
+  administrator: a login distinct from the ledger alone is not safe. Prevent the Console Job touching the ledger user.
+  Keep a working distinct non-admin Console-only login and password; disable a colliding Job and retain permitted
+  declared provisioning. Otherwise provision a new, unused Console-only login with complete roles for its existing
+  `configmap.MONGODB_DB_NAME`, keeping the cluster, port, database and connection parameters.
+  For TLS, use independent declared provisioning and configure Console runtime trust separately. Without TLS, the
+  stock Job uses `global.externalMongoDefinitions.connection.host` and `.port`, with `.tls: false`. Under that block set
   `mongoAdminLogin.useExistingSecret.name` to its admin Secret (`MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`),
   `consoleCredentials.useExistingSecret.name` to a separate app Secret (`MONGO_APP_USER`, `MONGO_APP_PASSWORD`)
-  and `consoleCredentials.roles` to the full role list for that database. An existing app Secret
-  overrides inline `consoleCredentials.username`/`.password`; clear its name before using inline values.
-  Check the rendered app credentials target the new Console login, never another account or the ledger.
-  Run `global.externalMongoDefinitions.enabled: true` only without TLS, keeping the current runtime login.
-  The Console Job is `post-install,post-upgrade` / `PostSync`; switching earlier can block provisioning on readiness.
-  After provisioning succeeds, switch `configmap.MONGODB_USER` and the Console Secret's `MONGODB_PASS`
-  to that app login, roll out and verify access. Finish before Midaz provisioning changes the ledger login.
-  On later upgrades retain the Console-only credentials; do not repeat separation or generate another password.
+  and `consoleCredentials.roles` to the full database role list. That app Secret overrides inline
+  `consoleCredentials.username`/`.password`; clear its name before using inline values. Check rendered credentials
+  target only the new Console login. Enable the Job only without TLS, retaining the current runtime login until
+  provisioning succeeds: it runs `post-install,post-upgrade` / `PostSync`, so switching earlier can block readiness.
+  Then switch `configmap.MONGODB_USER` and the Console Secret's `MONGODB_PASS` to the app login, upgrade/sync the
+  Console release and verify access before Midaz provisioning changes the ledger login. Retain these credentials on later upgrades.
 - Before rotating RDS or DocumentDB, render the ledger, migration Jobs and enabled CRM/Tracer
   to identify each effective Secret and key. `postgresql.auth.existingSecret` supplies
   `password` for the ledger primaries and Tracer's `DB_PASSWORD` (runtime and migration),
@@ -528,18 +529,16 @@ MongoDB Jobs stay off regardless of collisions; every client must meet [Document
      Tracer consumers; Tracer's `DB_PASSWORD` must resolve to the new password before its
      `pre-upgrade` migration hook runs. Update managed external sources and wait for all
      Secrets to sync before upgrading.
-  3. For TLS-enabled DocumentDB, execute the independent [declared provisioning](#documentdb-tls)
-     with verified CA/hostname and keep the stock MongoDB Job off. For permitted enabled
-     bootstrap Jobs, run a Helm upgrade or Argo CD sync (`post-install,pre-upgrade` / `Sync`);
-     editing a Secret alone runs none. Wait for provisioning to succeed and verify direct
-     access with the application users and new credentials to PostgreSQL, each configured
-     DocumentDB database and RabbitMQ. Do not wait for a pod to become Ready as proof that
-     its MongoDB credentials work.
-  4. Existing Secrets do not change the chart's Secret checksum. After provisioning and
-     validation, run `kubectl rollout restart deployment/<deployment> -n <namespace>` for
-     every consumer of the changed login, including enabled CRM and Tracer where applicable.
-     Check `kubectl rollout status` for each and exercise affected reads and writes before
-     resuming work.
+  3. For TLS-enabled DocumentDB, execute independent [declared provisioning](#documentdb-tls) with verified
+     CA/hostname and keep the stock MongoDB Job off. Run a Helm upgrade or Argo CD sync for each release with
+     changed chart-managed values, even with that Job disabled; a restart cannot apply them. Permitted enabled
+     bootstrap Jobs run `post-install,pre-upgrade` / `Sync`; editing a Secret alone runs none. Wait for provisioning
+     to succeed and verify direct access as each application user to PostgreSQL, each configured DocumentDB database
+     and RabbitMQ. Pod readiness does not prove MongoDB access. Complete chart updates and verify effective credentials.
+  4. Existing Secrets do not change the chart's Secret checksum. After provisioning and validation, run
+     `kubectl rollout restart deployment/<deployment> -n <namespace>` for every consumer of the changed login,
+     including enabled CRM and Tracer. Check `kubectl rollout status` for each and exercise affected reads and writes
+     before resuming work.
 - Keep admin and application Secrets separate: the ledger pod loads every key of its own.
 - In the ledger Secret, use `DB_PASSWORD_MIDAZ` for `DB_ONBOARDING_PASSWORD`,
   `DB_TRANSACTION_PASSWORD` and their `_REPLICA_` pairs only where they use that RDS role.
@@ -603,7 +602,7 @@ Ledger 4.8 with lib-commons/v7 v7.54.0 trusts the embedded AWS RDS CA bundle for
 a custom CA uses base64 PEM in `ledger.configmap.MONGO_*_TLS_CA_CERT`, not a file path or Secret.
 Standalone CRM 3.8.4 must set `crm.configmap.MONGO_TLS_CA_CERT` to single-line base64 PEM of the
 [regional RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html).
-Console chart 4.5.30 / app 3.29.0 needs `configmap.MONGO_PARAMETERS` set explicitly as above,
+Console chart 4.5.30 / app 3.27.0 needs `configmap.MONGO_PARAMETERS` set explicitly as above,
 `extraEnvVars.MONGO_TLS_CA_CERT` with that regional base64 PEM, and its existing `configmap.MONGODB_URI`
 scheme, `MONGO_HOST`, `MONGO_PORT` and `MONGODB_DB_NAME`. Check the effective environment, including Secrets.
 Do not put the global bundle in an environment variable: Linux limits a single variable's size.

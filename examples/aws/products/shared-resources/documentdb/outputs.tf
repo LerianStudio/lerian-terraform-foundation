@@ -28,9 +28,9 @@ locals {
   #
   #   retryWrites=false  DocumentDB does not implement retryable writes. Drivers
   #                      default them ON, so omitting this makes every write fail.
-  #   tls=true           mirrors the cluster `tls` parameter. Pair it with
-  #                      MONGO_*_TLS_CA_CERT in the chart (the global RDS CA
-  #                      bundle), which Terraform does not distribute.
+  #   tls=true           mirrors the cluster `tls` parameter, not client trust.
+  #                      For the shared Midaz handoff, follow
+  #                      ../../midaz/README.md#documentdb-tls before cutover.
   ################################################################################
   mongo_parameters = join("&", compact([
     "retryWrites=false",
@@ -150,10 +150,10 @@ output "tls_enabled" {
 #   MONGO_*_NAME     — DocumentDB creates a database lazily on first write, so
 #     Terraform never creates them and must not claim to know them. On a shared
 #     cluster each product picks its own.
-#   MONGO_*_PASSWORD: secret_name holds the master password, which in midaz is for
-#     the chart's bootstrap Job, and for the ledger of a release that keeps the
-#     administrator login: see products/midaz/README.md.
-#   MONGO_*_TLS_CA_CERT — the global RDS CA bundle, distributed with the chart.
+#   MONGO_*_PASSWORD: secret_name holds the provisioning administrator's password;
+#     existing administrator-backed ledger connections keep it under the upgrade
+#     cautions in ../../midaz/README.md#documentdb-tls, with the stock Job off for TLS.
+#   MONGO_*_TLS_CA_CERT: client-specific trust; see ../../midaz/README.md#documentdb-tls.
 #
 # The unsuffixed MONGO_HOST / MONGO_PORT / MONGO_USER / MONGO_URI block is what
 # midaz's CRM deployment reads. Harmless when CRM is off.
@@ -178,8 +178,8 @@ output "helm_values" {
     MONGO_PORT       = tostring(module.documentdb.port)
     MONGO_PARAMETERS = local.mongo_parameters
 
-    # No *_USER key here either: this is the MASTER identity, and the chart's
-    # bootstrap Jobs create the scoped user the workload authenticates as.
-    # See products/midaz/<engine>/outputs.tf for the full reasoning.
+    # No *_USER key: the master is for provisioning, not a runtime default.
+    # Shared Midaz logins and TLS provisioning follow ../../midaz/README.md#documentdb-tls;
+    # the stock MongoDB Job must stay off on TLS-enabled clusters.
   }
 }

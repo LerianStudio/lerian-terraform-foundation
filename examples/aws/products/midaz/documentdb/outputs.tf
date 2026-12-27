@@ -96,7 +96,7 @@ output "secret_arn" {
 }
 
 output "secret_name" {
-  description = "Name of the Secrets Manager secret holding the master password. External Secrets uses it for MONGO_ROOT_PASSWORD of the bootstrap Job. The ledger's MONGO_*_PASSWORD keys use the Job-created user's password on a new installation; a release retaining the administrator login instead uses this master password for the ledger too, without the Job."
+  description = "Name of the Secrets Manager secret holding the administrator password for declared provisioning. Where permitted, the stock bootstrap Job uses it as MONGO_ROOT_PASSWORD; on TLS-enabled DocumentDB keep that Job off and use independent CA/hostname-verified provisioning (../README.md#documentdb-tls). Ledger MONGO_*_PASSWORD keys must match each effective application login. A release retaining its existing administrator login keeps this password for that connection, without the Job."
   value       = module.documentdb.secret_name
 }
 
@@ -125,7 +125,7 @@ output "kms_key_arn" {
 }
 
 output "master_username" {
-  description = "Master username configured on the cluster. It is the ADMIN identity, consumed by the chart's bootstrap Job as MONGO_ROOT_USER — not the user the workload authenticates as, which the Job creates. Read from the stack variable rather than from the module output, which is marked sensitive and would redact anything it is merged into."
+  description = "Administrator username for declared provisioning; the stock Job uses it as MONGO_ROOT_USER only where ../README.md#documentdb-tls permits. TLS provisioning is independent, with the stock Job off. Application logins come from effective runtime settings, not this output; retain existing administrator-backed ledger connections only under the guide's upgrade cautions. Console needs a distinct non-admin Console-only login. Read from the stack variable because the module output is marked sensitive."
   value       = var.master_username
 }
 
@@ -160,20 +160,13 @@ output "tls_enabled" {
 #     DocumentDB creates a database lazily on first write, so Terraform never
 #     creates them and must not claim to know them.
 #
-# NO *_USER KEY IS EMITTED, and that is deliberate. The username above is the
-# MASTER, and the workload does not authenticate as the master: the chart ships
-# bootstrap Jobs (templates/bootstrap-postgres.yaml, bootstrap-mongodb.yaml,
-# bootstrap-rabbitmq.yaml) that connect as the master, create a scoped user, and
-# exit. The chart's own defaults for these keys are those scoped users — "midaz"
-# for postgres and mongo, "transaction" for rabbitmq — so emitting the master here
-# overrode a correct default with an identity whose password the release does not
-# have. The master travels instead as the admin credential of the bootstrap Job,
-# via `secret_name` below.
+# No *_USER key is emitted: the master is for declared provisioning. Keep each
+# effective runtime login and matching password under ../README.md's upgrade cautions;
+# ../README.md#documentdb-tls requires independent provisioning with the stock Job off.
 #
 # NOT emitted here either, on purpose:
-#   MONGO_*_PASSWORD — the application's password, chosen by whoever runs the
-#     bootstrap Job. It is not in state and not in this secret, which holds the
-#     master.
+#   MONGO_*_PASSWORD: each application's effective password is maintained through
+#     declared provisioning, separately from the master secret except where the upgrade guide retains it.
 #   MONGO_*_TLS_CA_CERT — client-specific CA trust, not produced by Terraform;
 #     see ../README.md#documentdb-tls for CRM's regional bundle and ledger trust.
 #
