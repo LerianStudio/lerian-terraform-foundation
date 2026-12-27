@@ -79,18 +79,18 @@ the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave stan
 streaming off by default; it does not inherit the global enable flag. Compare renders before and after. For already-enabled
 CRM, pin only unintended inheritance: keep its brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, verify brokers, TLS, SASL mechanism, username and password change together.
-Before upgrading ledger 3.8 to 4.8 or routing CRM writes to ledger, inventory publishers, consumers and required event keys per destination on shared/dedicated MSK.
-Raw Kafka consumers need no Hub; verify their topics, headers, payloads and schema majors independently.
+Before upgrading ledger 3.8 to 4.8 or routing CRM writes to ledger, inventory publishers, consumers and required event keys per destination on shared/dedicated MSK. Raw Kafka consumers need no Hub; verify their topics, headers, payloads and schema majors independently.
 Hub 1.3.0 rejects app-qualified `ce-type` and quarantines hyphenated types; Hub 1.4.0+ does not consume ledger 3.8 or CRM 3.8.4 per-event topics.
-If using Hub, select and pin a supported current stable chart/app pair, never downgrade. App 3.4.0 is only the catalog/PATCH capability floor, not a recommendation; 3.3.0 lacks that PATCH.
-Before pausing, verify intended brokers, producer source, target capabilities and payload compatibility against the [Hub upgrade guides](https://github.com/LerianStudio/helm/tree/main/charts/streaming-hub/docs).
+If using Hub, pin a supported current stable chart/app pair, never downgrade. App 3.4.0 is only the catalog/PATCH floor; 3.3.0 lacks that PATCH.
+Before pausing, verify brokers, producer source, target capabilities and delivered headers/payloads against the [Hub upgrade guides](https://github.com/LerianStudio/helm/tree/main/charts/streaming-hub/docs). Target single-tenant deliveries carry no Hub tenant stamp; receivers must accept them before or with the Hub upgrade.
 Stage a license with HTTPS access to `license.lerian.io`, dedicated Hub Redis/Valkey with `RATE_LIMIT_ENABLED=true`, `STREAMING_HUB_DASHBOARD_CURSOR_HMAC_KEY` (32 bytes, base64), and certificate-verifying database TLS.
-Plan the target image's actual required schema/migrations and chart prerequisites, not the 3.4.0 schema; the migrations Job defaults off. Plan to stop every Hub writer, including ingest, when crossing migration 28.
+Plan the target image's required schema/migrations and chart prerequisites, not the 3.4.0 schema; the migrations Job defaults off.
+When crossing `000030`, check duplicate non-deleted subscription names per tenant and delegated scope before pausing; pre-20 rows are tenant-wide. Defer until owners resolve conflicts without losing deliveries, and prevent new conflicts until migration; do not assume the installed version supports renaming.
 If Hub needs CRM events, plan all relevant CRM writes through ledger in this cutover, never reopen them through standalone CRM. Stop before pausing if that migration or any required capability is unavailable; ledger 3.8 cannot prove new events.
-Before the pause, reconcile source-ledger activity and receiver receipts for already skipped/unconsumed legacy events, quarantine and failed/pending deliveries; Kafka lag alone cannot account for them.
-Quarantine is rate-limited and incomplete; neither legacy nor target Hub supplies automatic quarantine replay. Coordinate missing deliveries with receivers and record their resolution, without assuming replay.
+Before the pause, reconcile required events from each old producer's history (standalone CRM and ledger) with evidence at every destination, including skipped/unconsumed events, quarantine and failed/pending work. Raw consumers require processing evidence. Stop if evidence is missing or deliveries remain unresolved.
+Lag, current state, quarantine alone and fresh probes cannot prove past delivery. Quarantine is rate-limited and incomplete, with no automatic replay in either Hub; record gaps and their resolution with receivers without assuming replay.
 Pause affected business writes; let old publishers finish queued work. Keep the old Hub and old consumers active until old topics and destination deliveries drain; never upgrade Hub or switch consumers first.
-Repeat source/receiver reconciliation after the drain, including quarantine and failed deliveries, before retiring old paths. Never disable publishing with backlog or silently abandon unresolved deliveries.
+Repeat that producer/destination reconciliation after draining, including skipped/unconsumed events, quarantine and failed/pending work. Stop retirement on missing evidence or unresolved delivery; never disable publishing with backlog or silently abandon deliveries.
 Only then, with business writes still paused, stop all Hub writers (ingest/all/delivery) if crossing migration 28, apply and verify the target image's migrations, then upgrade Hub before ledger 4.8 starts.
 Keep writes paused through ledger 4.8 and all [Helm prerequisites](#helm-handoff). Coordinate consumer cutover without a gap; do not assume dual read.
 Raw consumers retain old subscriptions while old publishers/backlog remain, then move `lerian.streaming.ledger_<resource>.<event>` to `lerian.streaming.ledger`.
@@ -115,9 +115,8 @@ Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, 
 Preserve unrelated deliveries and origin restrictions; never widen to a wildcard. Replace a wrong immutable `origin` only via coordinated, verified subscription replacement. Audit ledger-origin catch-alls and confirm each destination may receive the newly included CRM keys before writes.
 Catalog checks are not the reopening gate. Have subscriptions and actual consumer topic/partition assignments ready before verification writes through ledger.
 Require explicit authorization, an isolated test organization/ledger and dedicated test accounts; notify cooperating receivers before writes, including reversals, overdrafts and deletions needed to exercise required keys.
-Correlate every required event key through ingestion to processing/receipt at each destination; raw consumers need the same proof. Check quarantine and failed delivery separately.
-If any key cannot be produced safely, any destination fails, or a required key/major/operation is unsupported, keep business writes paused and coordinate recovery; do not blindly roll back after new ledger writes.
-Reopen business writes only after those proofs succeed for each required event key to each destination; keep relevant CRM writes on ledger.
+Correlate every required event key through ingestion to processing/receipt at each destination; raw consumers require destination processing, not receipt alone. Check quarantine and failed delivery separately.
+If any key cannot be produced safely, any destination fails, or a required key/major/operation is unsupported, keep business writes paused and coordinate recovery; do not blindly roll back after new ledger writes. Reopen only after proof for every required event key at every destination; keep relevant CRM writes on ledger.
 With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
 `ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
 require proven per-tenant publishing with `STREAMING_TENANT_KAFKA=true` and a consumer on the same
