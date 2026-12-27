@@ -68,23 +68,23 @@ If streaming is turned on:
    following exactly the shape of the four below, with
    `mode = "dedicated"`.
 
-Both clusters require TLS with SASL/SCRAM. Prepare target values only. Until the cutover, leave the running
-CRM, source, streaming settings and Secret intact. Charts 8.7.0 and 9.0.0 ignore `global.streaming`:
-removing the ledger overrides can stop publication.
-Set in `global.streaming`: `enabled: true`, `brokers` (the `endpoint` output), `tlsEnabled: "true"`,
-`saslMechanism: SCRAM-SHA-512` and `saslUsername` (the stack's `scram_username`, `lerian`). Remove only the migrated
+Both clusters require TLS and SASL/SCRAM. Prepare target values only. Leave running CRM,
+source, streaming and Secret intact until cutover. Charts before 9.1.0 ignore `global.streaming`:
+removing ledger overrides can stop publication.
+Set `global.streaming`: `enabled: true`, `brokers` (output `endpoint`), `tlsEnabled: "true"`,
+`saslMechanism: SCRAM-SHA-512` and `saslUsername` (`scram_username`, `lerian`). Remove only migrated
 `STREAMING_ENABLED`, `STREAMING_BROKERS`, `STREAMING_TLS_ENABLED`, `STREAMING_SASL_MECHANISM` and `STREAMING_SASL_USERNAME`
-overrides from `ledger.configmap` and `ledger.extraEnvVars`; keep `STREAMING_SCHEMA_REGISTRY_URL` and the rest.
-Put the stack secret's `password` in the ledger Secret as `STREAMING_SASL_PASSWORD`. Standalone CRM
-streaming defaults to off; it ignores the global enable flag. Compare both renders. For already-enabled
-CRM, pin only unintended inheritance: keep its brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
-Do not enable CRM or weaken security. For a deliberate ledger broker switch, verify brokers, TLS, SASL mechanism, username and password change together.
+overrides from `ledger.configmap` and `ledger.extraEnvVars`; retain `STREAMING_SCHEMA_REGISTRY_URL` and other settings.
+Map the stack secret's `password` to `STREAMING_SASL_PASSWORD` in the ledger Secret.
+Compare renders. Standalone CRM ignores global enablement (default off). Preserve its state,
+brokers, TLS, SASL mechanism, username, password sources/overrides, topics and consumers; pin unintended inheritance.
+Switch ledger brokers, TLS, SASL mechanism and credentials together. Never weaken security.
 
-With streaming enabled, follow these steps when upgrading ledger 3.8 to 4.8 or moving CRM writes to ledger. Without Hub, skip only "Hub:" text.
+**Even with streaming off**, inventory RabbitMQ consumers, including disconnected ones. Ledger 4.8 keeps internal writes but drops transaction, overdraft and audit feeds. Stop until owners retire each dependency or prove its replacement. Drain their queues after stopping the last publisher. Kafka changes payloads and skips `PENDING` and `NOTED` transaction events. Enabling streaming later replays nothing. Follow this cutover for migrations to streaming, streaming upgrades from 3.8 and streamed CRM writes moving to ledger. Without Hub, skip only "Hub:" text.
 
 **Before pausing.** If any prerequisite fails, do not pause.
 
-1. Inventory every affected producer on shared or dedicated MSK, its consumers, keys, destinations, commands and facts in both directions (including Lender where applicable). Switch them together. Exclude unrelated raw paths. Check permissions without manual grants; create topics before publication (ledger can create its own). Plan to move every CRM write needed for Hub or the new raw topics to ledger. Ledger 3.8 cannot prove the new events.
+1. Inventory affected MSK producers (shared or dedicated), consumers, keys, destinations, commands and facts both ways (including Lender). Switch together; exclude unrelated paths. Verify permissions without manual grants. Precreate topics (ledger can create its own). Plan to move CRM writes needed by Hub or new raw topics to ledger.
 2. Hub: 1.3.0 rejects app-qualified `ce-type` and quarantines hyphenated types. 1.4.0+ reads `lerian.streaming.<app>`, no per-event topics: br-consignado-gw 2.0.0 sends margin to `consignado-gw.consignado_margin.fetched`, 2.1.0 to `lerian.streaming.consignado-gw` (an example, not a pin).
 3. Hub: pin a current stable chart/app pair, never downgrading (app 3.4.0 is only the catalog/PATCH floor). Check brokers, producer source and target capabilities in the [Hub upgrade guides](https://github.com/LerianStudio/helm/tree/main/charts/streaming-hub/docs). Have ready: PostgreSQL 15+ (dedicated, certificate-verifying TLS), a license with HTTPS access to `license.lerian.io`, dedicated Redis/Valkey with `RATE_LIMIT_ENABLED=true`, `STREAMING_HUB_DASHBOARD_CURSOR_HMAC_KEY` (32 bytes, base64) and direct webhook egress (webhooks ignore `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). Single-tenant `STREAMING_HUB_MANIFEST_SOURCES` (read at boot): every required producer's base URL, comma-separated, with declared client credentials per protected source. Multi-tenant discovers producers via tenant credentials; setting it there prevents boot.
 4. Hub: plan the target image's schema/migrations (Job off by default) and chart prerequisites, not 3.4.0's. Crossing `000030`, find duplicate non-deleted subscription names per tenant and delegated scope (pre-20 rows are tenant-wide). Defer until owners resolve them without losing deliveries; create no new ones and do not assume rename support.
@@ -99,24 +99,24 @@ With streaming enabled, follow these steps when upgrading ledger 3.8 to 4.8 or m
 
 7. Never test with a real financial transaction, legal registration, notice or disbursement. Test organizations do not isolate deliveries (some events lack a top-level `organizationId`): each receiver must confirm it can identify probes and prevent payments, postings and notices.
 8. Plan a safe production probe for each required key, schema and operation at every destination, including direct commands and non-ledger producers. For ledger keys, use an isolated test organization, ledger and accounts for all required writes, including reversals, overdrafts and deletions. Only for inherently external or periodic non-ledger facts, substitute a safe equivalent probe per production path and verify routing, subscriptions and permissions.
-9. Rehearse the installed-to-target upgrade and migrations on isolated representative data, with recovery and duplicates; measure pause and recovery. Verify processing of each original event and command at each destination, external and periodic facts included. Hub: also exercise subscription edits and producers serving manifests without publishing.
-10. Prepare [Helm prerequisites](#helm-handoff) without changing live settings. Secure credentials, destination approvals and explicit probe authorization. Prove upstream buffering is durable and inputs cannot expire during the measured pause plus recovery. Hub: audit all matches, including catch-alls with `ledger` or no `origin`. Plan replacements for wrong origins. Draft edits from actual keys. Keep authorized catch-alls; narrow overbroad ones to all authorized keys (`[]` or `["*"]` means all events). Never widen filters, drop unrelated deliveries or lose origin restrictions.
+9. Rehearse the upgrade and migrations with isolated test data, credentials, brokers and destinations. Block production access before startup, including for queued deliveries. Measure pause and recovery with duplicates. Verify each original event and command at every test receiver, including external and periodic facts. Hub: test subscription edits and manifest refresh with idle producers.
+10. Prepare [Helm prerequisites](#helm-handoff) without live changes. Obtain credentials, receiver approvals and probe authorization. Prove durable buffering and input validity through pause and recovery. Hub: audit every match, including catch-alls with `ledger` or no `origin`. Inventory owners, scopes and sinks. Prove the target supports each combination. Plan immutable origin replacements and edits from actual keys. Keep authorized catch-alls; narrow overbroad ones to all authorized keys (`[]` or `["*"]` means all events). Never broaden access or drop unrelated deliveries.
 11. Reconcile each producer and destination from the last proved checkpoint (else the start), skipped, unconsumed, failed-publish, quarantined, failed and pending work included. Require processing records or receiver-confirmed repairs; never waive missing evidence, accept loss or replay blindly. Lag, current state, HTTP 2xx, fresh probes and quarantine (rate-limited, incomplete, never auto-replayed) prove no past delivery. Record gaps and resolutions with receivers.
 
 **While admission is frozen.**
 
 1. Stop new work from business writes, command initiators, timers, sweeps, jobs and partner or rail inputs. Buffer external input upstream; discard nothing. Keep recovery jobs, publishers, Hub and consumers running until admitted work, commands, outboxes, old topics and deliveries drain.
 2. Repeat step 11 for the remaining deliveries. Stop or fence all legacy writers, including jobs. Verify stable final offsets, empty outboxes and no late work before retiring readers. If work arrives, restart only for the drain and repeat these checks. Unresolved deliveries or missing proof stop retirement.
-3. Recheck step 10 and complete prerequisites before the first irreversible change, including Hub migrations or the ledger upgrade. Retain old paths until then; resume only if safe. Afterwards, repair forward with admission frozen. Hub: recheck duplicate names (step 4), stop all writers (ingest/all/delivery) if crossing migration 28, apply and verify migrations, then upgrade Hub.
-4. Apply target settings and Secret. Start ledger 4.8 and other producers without publishing. Route the planned CRM writes exclusively to ledger. Switch raw and direct-command consumers to their new topics and full `ce-type` values (ledger and CRM: step 6). Hub: never pause subscriptions to buffer events; this drops deliveries.
+3. Recheck step 10 and satisfy all prerequisites before the first irreversible change (Hub migrations or ledger upgrade). Until then, keep old paths and resume only if safe. Afterwards, repair forward with admission frozen. Hub: recheck duplicate names (Before pausing, step 4), stop all writers (ingest/all/delivery) if crossing migration 28, apply and verify migrations, then upgrade Hub.
+4. Apply target settings and Secret. Start ledger 4.8 and participating producers with streaming **enabled**. Keep inputs, timers, sweeps and jobs stopped so nothing publishes before the probes. Route the planned CRM writes only to ledger. Switch raw and direct-command consumers to their new topics and full `ce-type` values (step 6). Hub: pausing subscriptions drops deliveries.
 
 **Before reopening.**
 
 1. Hub: require a successful manifest refresh; elapsed time (default refresh: 300 seconds) is not proof, and a failed source keeps its old catalog.
 2. Hub: confirm `GET /v1/catalog` lists each required `eventKey` and effective schema major. Use exact underscore keys in `event_types`, `event_majors` and `ce-type`: `operation_route.created`, `operation_route.updated`, `operation_route.deleted`, `transaction_route.created`, `transaction_route.updated`, `transaction_route.deleted`; rename `alias.created`, `alias.updated`, `alias.deleted` to `instrument.created`, `instrument.updated`, `instrument.deleted`, `alias.related-party-deleted` → `instrument.related_party_deleted`, `balance.config-changed` → `balance.config_changed`, `balance.overdraft-drawn` → `balance.overdraft_drawn`, `balance.overdraft-repaid` → `balance.overdraft_repaid`, `balance.overdraft-cleared` → `balance.overdraft_cleared`.
-3. Hub: before publication, coordinate and verify replacements for immutable `origin` mismatches. For other filter changes, apply each step 10 edit once. `GET /v1/subscriptions/:id`; PATCH only changed explicit filters/pins, using its `ETag` as `If-Match` and a new caller-chosen `X-Idempotency` key for each distinct request. An unloaded catalog accepts typos: do not rely on rejection. Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
-4. Before publication, check consumer topic/partition assignments, active consumers (including direct commands outside the Hub catalog) and each destination's authorization for the new CRM keys. Hub: recheck every matching subscription.
-5. With step 10's authorization and step 7's confirmations, run the step 8 probes. Match each probe's event ID to processing at every destination, Hub and raw. Check quarantine and failed delivery separately. Until all probes pass, stay frozen: repair forward, reconcile and retest, assuming no retry window. Only then release buffered input and resume jobs and writes. Reconcile external and periodic facts with each receiver from the first live delivery; on mismatch, stop that source and repair.
+3. Hub: replace incorrect `origin` pins with the intended catalog source. Use the owner's credential: it sets `delegated_scope`, not the body. The owner must GET both IDs and confirm identical scope (absent means tenant-wide). Verify target origin and filters. Otherwise apply each step 10 edit once. `GET /v1/subscriptions/:id`; PATCH only changed explicit filters/pins, using its `ETag` as `If-Match` and a new caller-chosen `X-Idempotency` key for each distinct request. An unloaded catalog accepts typos: do not rely on rejection. Preserve `schema_major`: GET omits it when unset, so send `schema_major: null`, never default to `1`. Move `event_majors` pins without changing majors or unrelated entries; PATCH replaces supplied lists/maps.
+4. Before publication verify assignments, active consumers (including direct commands) and destination authorization for new CRM keys. Hub: recheck all matches. Coordinate sink credentials separately. Require each replacement active, enabled and unpaused; pending subscriptions discard events. Prove exclusive routing without losing old deliveries. If uncertain, stay frozen.
+5. With step 10's authorization and step 7's confirmations, run step 8's probes. Match each event ID to processing at every destination. Check quarantine and failures separately. Stay frozen until all pass: repair forward, reconcile and retest without assuming retries. Then release buffered input and resume jobs and writes. Immediately reconcile external and periodic facts between producers and receivers. Stop and repair on missing or mismatched deliveries.
 
 With Hub, keep the global consumer on the producer's Kafka cluster. Chart 11.11.1 rejects
 `ledger.configmap.STREAMING_TENANT_KAFKA: "true"`; do not bypass its schema. For Hub per-tenant consumption,
@@ -357,7 +357,7 @@ Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`)
 minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
-For any Helm upgrade with streaming enabled, migrate its settings to `global.streaming` [as above](#streaming--msk-is-deliberately-absent), in target values only; for 3.8 to 4.8, follow those cutover steps. Keep disabled streaming disabled. Drop `STREAMING_CLOUDEVENTS_SOURCE` overrides from the target `ledger.configmap`, `ledger.extraEnvVars` and ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
+Check [RabbitMQ event consumers and streaming](#streaming--msk-is-deliberately-absent) before upgrading, even with streaming off. Keep disabled streaming off unless migrating consumers. For streaming, prepare `global.streaming` in target values only and follow the cutover above. Remove `STREAMING_CLOUDEVENTS_SOURCE` overrides from target `ledger.configmap`, `ledger.extraEnvVars` and ledger Secret. Verify source `ledger`, not `crm`, even with streaming off.
 
 The defaults below describe a new installation with onboarding, transaction, CRM and native
 fees on one DocumentDB cluster using `midaz`. On upgrade, retain each module's database,
@@ -378,7 +378,7 @@ copy every key first: the upgrade deletes the chart's Secret. Besides the sectio
 | `ledger.configmap` (passwords in the ledger Secret) | `URI`, `HOST`, `PORT`, `USER`, `PASSWORD`, `NAME`, `PARAMETERS` and `TLS_CA_CERT` of `MONGO_CRM_*` and `MONGO_FEES_*` | Keep existing connections and data. If absent (for example, chart 8.7), map CRM from the existing standalone CRM's full `MONGO_*` connection, not an empty store. Only a module without an existing database uses the selected `MONGO_ONBOARDING_*` connection settings, with database `crm` or native `fees`. Set scheme, host, port, user and password explicitly; keep passwords in the Secret. For DocumentDB, include `retryWrites=false` and TLS matching the actual cluster. When a custom CA is needed, set `MONGO_*_TLS_CA_CERT` in `ledger.configmap` to base64-encoded PEM content, not a file path or a Secret value. Never substitute the plugin-fees database. Declare the complete database role list in provisioning; `global.externalMongoDefinitions.midazCredentials.roles` applies only where the stock Job is permitted by the [TLS prerequisites](#documentdb-tls): Helm replaces lists |
 | the ledger Secret | `LCRYPTO_HASH_SECRET_KEY`, `LCRYPTO_ENCRYPT_SECRET_KEY` | they protect holder data, so keep them. New installation, or a 3.x release without the CRM: run `openssl rand -hex 32` once for each; nothing rejects a weak hash key. Upgrade: the pair in use, from the ledger Secret of a 4.x ledger, or from the CRM Secret (`crm.enabled: true`) of a 3.x one; with other values the stored holders cannot be read. A CRM on Vault (the chart 8.7.0 default) also needs `KMS_VENDOR`, `KMS_VAULT_ADDR`, `KMS_VAULT_AUTH_METHOD: approle` and `KMS_VAULT_ROLE_ID` in `ledger.configmap`, and `KMS_VAULT_SECRET_ID` here; while `crm.enabled` is true, also set `KMS_VENDOR`, `KMS_VAULT_ADDR` and `KMS_VAULT_AUTH_METHOD: approle` in `crm.configmap`, and supply `KMS_VAULT_ROLE_ID` and `KMS_VAULT_SECRET_ID` through `crm.useExistingSecret: true` and `crm.existingSecretName` (copy its current keys to a differently named external Secret first) |
 | the ledger Secret | `LICENSE_KEY` | from Lerian |
-| `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | such as `http://plugin-access-manager-auth:4000`; with no host the ledger accepts requests without a token. Remove `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_HOST` from `ledger.configmap`, and `PLUGIN_AUTH_ENABLED` and `PLUGIN_AUTH_ADDRESS` from `crm.configmap`: there they win over this, even empty |
+| `global.auth` | `enabled: true`, `host: <Access Manager auth URL>` | e.g. `http://plugin-access-manager-auth:4000`. Without a host the ledger accepts requests without a token. Remove overrides from both `configmap` and `extraEnvVars`: `PLUGIN_AUTH_ENABLED` for both services, `PLUGIN_AUTH_HOST` for ledger and `PLUGIN_AUTH_ADDRESS` for CRM. Verify effective settings |
 | `ledger.configmap` | `DB_ONBOARDING_SSLMODE`, `DB_TRANSACTION_SSLMODE` and their `_REPLICA_` pairs | `require`: RDS refuses plaintext |
 | the RDS instance | `max_locks_per_transaction` = `512` | already in `parameters` of the postgres tfvars examples; with the default 64 the daily partition Job [starts to fail after some months](https://github.com/LerianStudio/helm/blob/main/charts/midaz/docs/UPGRADE-11.11.1.md). An instance that already runs takes it after a reboot, the replica first |
 
@@ -461,12 +461,12 @@ deployment — the ledger container is unified and carries both variable sets.
 
 ### Users: created by the chart
 
-Terraform's administrators are for bootstrap, not the ledger. The chart ships PostgreSQL,
-MongoDB and RabbitMQ Jobs; use them only where [DocumentDB TLS](#documentdb-tls) permits.
-Enable only the selected datastore/user's Job: set `enabled: true`, `connection.host` to
-its `endpoint` and both `useExistingSecret.name`. PostgreSQL/DocumentDB use the `port` output.
-For AmazonMQ set `connection.protocol: https`, `connection.port: "443"` for management and
-`connection.portAmqp: "5671"` (the `port` output) for AMQPS:
+Use administrator credentials for bootstrap only on new installations. Check [DocumentDB TLS](#documentdb-tls) first.
+For each permitted Job, set `enabled: true`, `connection.host` to `endpoint` and both `useExistingSecret.name` entries.
+PostgreSQL/DocumentDB use `port`. For AmazonMQ use `connection.protocol: https`, `connection.port: "443"` for
+management and `connection.portAmqp: "5671"` (`port`) for AMQPS. The stock RabbitMQ Job does not verify the broker
+certificate. For verified TLS, disable `global.externalRabbitmqDefinitions.enabled` and `rabbitmq.enabled` and provision
+both users and the chart's broker definitions through reviewed code that verifies CA and hostname before authentication.
 
 | Under `global` | Admin Secret, from that datastore's `secret_name` | App Secret for that Job's datastore/user: new passwords on install, existing ones on upgrade |
 |---|---|---|
@@ -552,11 +552,11 @@ on TLS-enabled clusters both stock MongoDB Jobs stay off. Every client must meet
   user or cluster. If the datastore targeted by the PostgreSQL/DocumentDB bootstrap Job
   keeps administrator-managed provisioning, leave that Job off: `midaz` has no rights on
   tables another user created. Set users explicitly: an unset user defaults to `midaz`,
-  and readiness does not prove MongoDB access. Remove
-  `RABBITMQ_DEFAULT_USER` and `RABBITMQ_CONSUMER_USER` from `ledger.configmap`: the RabbitMQ
-  Job still runs and creates their defaults, `transaction` and `consumer`. Keep their passwords
-  in `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` if the release already uses those
-  users; choose new ones only when switching from other users.
+  and readiness does not prove MongoDB access.
+- For RabbitMQ, verify `RABBITMQ_DEFAULT_USER` and `RABBITMQ_CONSUMER_USER` resolve to `transaction`
+  and `consumer`. Set `RABBITMQ_DEFAULT_PASS` and `RABBITMQ_CONSUMER_PASS` in the ledger Secret on every
+  install and upgrade. Match provisioning exactly, including the Job's app Secret when enabled. Keep existing
+  passwords for these users. Generate new ones only for new logins.
 
 ### postgres → `ledger.configmap`
 

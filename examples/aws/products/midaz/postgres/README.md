@@ -137,8 +137,8 @@ it would break TLS hostname verification for any client that validates it.
 terraform output -json helm_values | jq
 ```
 
-No password is ever an output. `secret_name` holds the administrator's login, which
-only the chart's Jobs use, not the ledger.
+No password is an output. `secret_name` identifies the bootstrap administrator, not `midaz`.
+Keep that login mapped to the ledger only for existing connections that already use it.
 
 ## Shared mode
 
