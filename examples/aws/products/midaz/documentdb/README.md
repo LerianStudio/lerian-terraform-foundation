@@ -86,20 +86,11 @@ Correct in dev, wrong anywhere else.
 
 ## TLS is the interesting decision
 
-`documentdb_tls` is `"disabled"` in all three environments, matching
-`products/shared-resources/documentdb`. That is a **documented gap**, spelled out in
-`envs/prd.tfvars-example`, not an oversight. One thing has to land first: the
-chart has to mount the global RDS CA bundle and set
-`MONGO_ONBOARDING_TLS_CA_CERT` / `MONGO_TRANSACTION_TLS_CA_CERT`. Terraform does
-not distribute that bundle and cannot.
-
-**The host side is already settled.** `MONGO_*_HOST` is always the raw
-`endpoint`, the `*.docdb.amazonaws.com` name the certificate actually covers, so
-turning TLS on is a one-line change: `documentdb_tls = "enabled"` appends
-`tls=true` to `MONGO_*_PARAMETERS` and nothing about the host moves. (An alias in
-front of the writer endpoint would fail hostname validation on every modern
-driver, which is why none is published.) The standing cost is that a cluster
-replacement changes `MONGO_*_HOST` and is therefore a Helm values change.
+`documentdb_tls` remains `"disabled"` in all three examples, matching
+`products/shared-resources/documentdb`. Before enabling it, follow
+[DocumentDB TLS](../README.md#documentdb-tls) for the ledger, standalone CRM and MongoDB Job.
+Keep the actual writer endpoint as `MONGO_*_HOST`; `documentdb_tls = "enabled"` appends
+`tls=true` to `MONGO_*_PARAMETERS` but does not configure every client's CA trust.
 
 ## `MONGO_*_URI` is a scheme, not a URI
 

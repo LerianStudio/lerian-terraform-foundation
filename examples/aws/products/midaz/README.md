@@ -76,23 +76,28 @@ Either way, these clusters accept only TLS with SASL/SCRAM. Set in `global.strea
 Remove only the overrides migrated to those settings: `STREAMING_ENABLED`,
 `STREAMING_BROKERS`, `STREAMING_TLS_ENABLED`, `STREAMING_SASL_MECHANISM` and
 `STREAMING_SASL_USERNAME`, from both `ledger.configmap` and `ledger.extraEnvVars`.
-Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Before upgrading, remove
-pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`,
-`ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly
-`ledger`, not `crm`, even with streaming disabled. Copy the `password` of
+Keep `STREAMING_SCHEMA_REGISTRY_URL` and all unrelated overrides. Copy the `password` of
 the stack's secret as `STREAMING_SASL_PASSWORD` to the ledger Secret. Leave standalone CRM
 streaming off by default; it does not inherit the global enable flag. Compare renders before
 and after: for already-enabled CRM, pin only unintended inherited changes to keep its prior
 brokers, TLS, SASL mechanism, username, password source/overrides, topics and consumers.
 Do not enable CRM or weaken security. For a deliberate ledger broker switch, confirm the new
 brokers, TLS, SASL mechanism, username and password take effect together.
-The ledger emits its own holder events for writes it handles, not for writes still sent to
-standalone CRM. In shared Kafka mode, before routing holder writes from standalone CRM 3.8
-to ledger 4.8, migrate subscriptions from topics `lerian.streaming.crm_holder.*` and
-`ce-type` `studio.lerian.holder.*` to topic `lerian.streaming.ledger` and
-`ce-type` `studio.lerian.ledger.holder.*`. Retain the old subscriptions while needed for
-CRM events. Enabled Tracer inherits `global.streaming.enabled` unless overridden. Keep its deliberate streaming
-settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
+Before upgrading ledger 3.8 to 4.8 or routing standalone CRM writes to ledger, migrate consumers on either shared or dedicated MSK.
+Move topics `lerian.streaming.ledger_<resource>.<event>` to `lerian.streaming.ledger`, and `ce-type` `studio.lerian.<resource>.<event>` to
+`studio.lerian.ledger.<resource>.<event>`, normalizing hyphens to underscores; old topic names already use underscores.
+CRM events move to the same topic only for writes ledger handles. Here `<event>` means `created`, `updated` or `deleted` in the first two rows:
+
+| CRM 3.8.4 topic | CRM 3.8.4 `ce-type` | Ledger 4.8 `ce-type` |
+|---|---|---|
+| `lerian.streaming.crm_holder.<event>` | `studio.lerian.holder.<event>` | `studio.lerian.ledger.holder.<event>` |
+| `lerian.streaming.crm_alias.<event>` | `studio.lerian.alias.<event>` | `studio.lerian.ledger.instrument.<event>` |
+| `lerian.streaming.crm_alias.related_party_deleted` | `studio.lerian.alias.related-party-deleted` | `studio.lerian.ledger.instrument.related_party_deleted` |
+
+Retain old subscriptions while old publishers or backlog remain. These routing mappings do not imply payload compatibility.
+With multi-tenant mode and `STREAMING_TENANT_KAFKA=true`, use `lerian.streaming.<tenant-key>.ledger` through Tenant Manager brokers, independent of shared/dedicated MSK; `<tenant-key>` is the lowercase, dashless tenant UUID.
+Enabled Tracer inherits `global.streaming.enabled` unless overridden. Keep its deliberate
+streaming settings: supply `STREAMING_SASL_PASSWORD` in the Tracer Secret for its effective SCRAM
 user, or explicitly set `tracer.configmap.STREAMING_ENABLED: "false"`.
 The ledger creates its own two topics. Every product on the shared cluster holds `lerian`
 and can read and write them. Option 2 separates them, but Streaming Hub delivers only events from its own
@@ -339,6 +344,7 @@ Install chart **11.11.1** (`oci://registry-1.docker.io/lerianstudio/midaz-helm`)
 minimum is 10.0.3: earlier versions give Valkey no volume and evict its keys. To upgrade an existing release, follow the chart's
 [UPGRADE guides](https://github.com/LerianStudio/helm/tree/main/charts/midaz/docs) from
 your version on: 9.8 needs a drained cutover, and 10.0.3 a drain if Valkey had no volume.
+Before any Helm upgrade, remove pre-upgrade `STREAMING_CLOUDEVENTS_SOURCE` overrides from `ledger.configmap`, `ledger.extraEnvVars` and the ledger Secret. Verify the effective ledger source is exactly `ledger`, not `crm`, even with streaming disabled.
 
 The defaults below describe a new installation with onboarding, transaction, CRM and native
 fees on one DocumentDB cluster using `midaz`. On upgrade, retain each module's database,
@@ -378,9 +384,9 @@ For Bank Transfer installations still using plugin-fees, including app 3.0.x, fo
 [UPGRADE-2.3.md](https://github.com/LerianStudio/helm/blob/main/charts/plugin-br-bank-transfer/docs/UPGRADE-2.3.md#before-you-upgrade).
 Leave already-native installations unchanged.
 
-Before either upgrade, check every tenant for a plugin-fees package matching a TED OUT
-with `isDeductibleFrom: true`. If found, stop for correction under the institution's pricing
-policy; do not blindly reprice a shared package. A TED OUT must credit the full amount.
+Before either upgrade, check every tenant for a plugin-fees package that can match a TED OUT with `isDeductibleFrom: true`.
+A ledger's sole enabled package applies across routes within its amount band, even with no route or a different one; `segmentId` does not narrow it. See [package scope](https://docs.lerian.studio/en/products/midaz/fees/fees-migration-guide#package-scope).
+If found, stop for correction under the institution's pricing policy; do not blindly reprice a shared package. A TED OUT must credit the full amount.
 App 3.1.0 refuses deductions with HTTP 422 `BTF-3002` even in `legacy`, both at initiation
 and when processing a stored quote. Block affected initiations and confirmations on every version.
 Never complete a stored deductible quote: app 3.0.2 can credit less in Midaz than the rail
@@ -605,18 +611,15 @@ DocumentDB does not implement retryable writes and every driver enables them by
 default, so omitting it makes every write fail. `tls=true` is appended when
 `documentdb_tls = "enabled"`.
 
-**TLS caveat.** `MONGO_*_HOST` is always the raw `endpoint` — the
-`*.docdb.amazonaws.com` name the cluster certificate actually covers — so
-turning TLS on changes nothing about the host, only whether `tls=true` is
-appended to `MONGO_*_PARAMETERS`. For ledger 4.8 with lib-commons/v7 v7.54.0,
-URI-driven TLS already trusts the embedded AWS RDS CA bundle; no CA mount is required.
-A custom CA uses base64-encoded PEM in `ledger.configmap.MONGO_*_TLS_CA_CERT`, not a
-file path or Secret. This trust handling applies only to ledger 4.8, not standalone CRM
-or the chart's MongoDB Job. Configure those separately; the Job needs `tls.enabled: true`
-under `global.externalMongoDefinitions`. TLS is currently `"disabled"` in all three environments,
-matching `products/shared-resources/documentdb` — documented as a known gap in
-`documentdb/envs/prd.tfvars-example`, not an oversight. Without TLS, the Job also sends the
-`midaz` password across the VPC in clear.
+#### DocumentDB TLS
+
+Keep `MONGO_*_HOST` as the actual DocumentDB writer endpoint covered by the cluster certificate. `documentdb_tls = "enabled"` appends `tls=true` to `MONGO_*_PARAMETERS`; it changes neither the host nor the other clients' trust settings.
+For ledger 4.8 with lib-commons/v7 v7.54.0, URI-driven TLS trusts the embedded AWS RDS CA bundle; no CA mount is required. A custom CA uses base64-encoded PEM in `ledger.configmap.MONGO_*_TLS_CA_CERT`, not a file path or Secret.
+Standalone CRM 3.8.4 needs its own `crm.configmap.MONGO_TLS_CA_CERT` with base64-encoded PEM when its CA is not already trusted.
+For chart 11.11.1's MongoDB Job, set `global.externalMongoDefinitions.tls.enabled: true` and `global.externalMongoDefinitions.tls.insecure: false`.
+`insecure` defaults to `true`, which skips both certificate and hostname checks. The chart exposes no custom CA setting for this Job.
+Verify CA trust and the actual writer hostname for each client before sending credentials; stop if trust cannot be established. Do not disable verification.
+TLS remains `"disabled"` in all three examples, matching `products/shared-resources/documentdb`. Without TLS, the Job also sends the `midaz` password across the VPC in clear.
 
 The unsuffixed `MONGO_*` block belongs to **CRM** (`crm.enabled`, false by
 default). It is emitted regardless so turning CRM on needs no second lookup.
